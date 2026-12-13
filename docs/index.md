@@ -415,6 +415,8 @@ Filter tags:
 CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF
 ```
 
+Use `CUSTOM` for all local hooks or `CUSTOM:name` for one script. The name matches the filename without `.sh`, including case. Both forms work in include and exclude filters.
+
 Defaults via CLI config:
 
 - `INM_HEALTH_CHECK_INCLUDE=TAG1,TAG2` (optional include filter)
@@ -469,6 +471,8 @@ inm core health --exclude=FS,CRON
 ### Custom health checks
 
 On a fresh installation, INmanage enables the bundled queue check when it can verify a Redis or database queue with Artisan. You can adjust the warning threshold or switch the check off. You can also add your own scripts to monitor connected services and include their results in the heartbeat.
+
+Run just the installed queue check with `inm core health --checks=CUSTOM:queue`.
 
 [Activate the queue check or write your own health checks](./tutorials/custom_health_checks.md)
 
@@ -610,6 +614,8 @@ Heartbeat config:
 | `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=TAG1,TAG2` | empty | Optional include filter. |
 | `INM_NOTIFY_HEARTBEAT_CHECK_EXCLUDE=TAG1,TAG2` | empty | Optional exclude filter. |
 
+For a heartbeat that checks the database and only the queue hook, set `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,CUSTOM:queue`. To omit one hook from `CUSTOM`, set the corresponding exclusion, for example `INM_NOTIFY_HEARTBEAT_CHECK_EXCLUDE=CUSTOM:export`.
+
 To include the application endpoint in a heartbeat, set `INM_HEALTH_HTTP_URL` and include `HTTP` in `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE`, for example `DB,HTTP`. Use a URL reachable from the heartbeat runner.
 
 Hooks (optional):
@@ -691,7 +697,7 @@ Legacy key names are auto-migrated once on load and removed; only canonical keys
 | `INM_UPDATE_CHECK_ENABLE` | `true` | Show startup update notice for app + CLI (uses last health check results). |
 | `INM_HEALTH_CHECK_INCLUDE` | empty | Include filter for health checks. |
 | `INM_HEALTH_CHECK_EXCLUDE` | empty | Exclude filter for health checks. |
-| `INM_HEALTH_QUEUE_ENABLE` | empty | `true` includes the installed queue hook in unfiltered health checks and heartbeats. `false` disables it. Empty leaves selection to `CUSTOM`. |
+| `INM_HEALTH_QUEUE_ENABLE` | empty | `true` includes the installed queue hook in unfiltered health checks and heartbeats. `false` disables it. Empty allows explicit selection via `CUSTOM` or `CUSTOM:queue`. |
 | `INM_HEALTH_HTTP_URL` | empty | Optional HTTP or HTTPS endpoint for the `HTTP` check. |
 | `INM_HEALTH_HTTP_TIMEOUT_SECONDS` | `10` | Total HTTP request timeout in seconds. |
 | `INM_GH_API_CREDENTIALS` | empty | GitHub API credentials (`user:pass` or `token:x-oauth`). |
@@ -870,7 +876,7 @@ core:
                               --checks=TAG1,TAG2 --exclude=TAG1,TAG2
                               --fix-permissions --format=compact|full|failed --notify-test --notify-heartbeat
                               --override-enforced-user --no-cli-clear --debug --debuglevel=1|2 --dry-run
-                              (e.g., CLI,SYS,FS,PERM,DB,WEB,PHP,EXT,NET,HTTP,CUSTOM,APP,CRON,SNAPPDF)
+                              (e.g., CLI,SYS,FS,PERM,DB,WEB,PHP,EXT,NET,HTTP,CUSTOM,CUSTOM:queue,APP,CRON,SNAPPDF)
 
   versions                    Show installed/latest/cached app versions [--show-changelog]
   get app                     Download app release to cache only (use --version=<v> or omit for latest)
@@ -1057,7 +1063,10 @@ core health (info):
                        [--fix-permissions] [--format=compact|full|failed] [--notify-test] [--notify-heartbeat]
                        [--override-enforced-user] [--no-cli-clear] [--debug] [--debuglevel=1|2] [--dry-run]
   Tags: CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF
-  CUSTOM: Run local health hooks. Unfiltered runs include the queue hook when enabled.
+  CUSTOM runs all enabled local hooks. CUSTOM:name selects name.sh (case-sensitive).
+  Example: inm core health --checks=DB,CUSTOM:queue
+  Use --exclude=CUSTOM:name to skip one hook or --exclude=CUSTOM to skip all.
+  Unfiltered runs include the queue hook when enabled. --dry-run lists selected hooks.
   HTTP: Check INM_HEALTH_HTTP_URL (direct 2xx, default timeout 10s).
   
   Docs: https://github.com/DrDBanner/inmanage/blob/main/docs/index.md

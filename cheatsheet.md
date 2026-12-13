@@ -75,6 +75,10 @@ inm core restore rollback --latest
 inm core health
 inm core health --format=compact|full|failed
 inm core health --check=APP,CLI
+# With local health hooks installed
+inm core health --checks=CUSTOM --dry-run
+inm core health --checks=DB,CUSTOM:queue
+inm core health --checks=CUSTOM --exclude=CUSTOM:export
 inm core health --fix-permissions --override-enforced-user
 inm core health --notify-test
 ```

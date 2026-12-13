@@ -68,7 +68,7 @@ run_preflight() {
     trap preflight_cleanup_created_dirs RETURN
 
     # Optional check filter (CSV of tags, e.g., CLI,SYS,FS,DB,WEB,PHP,EXT,NET,MAIL,APP,CRON,SNAPPDF,PERM).
-    local preflight_valid_tags="CLI,SYS,FS,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF,PERM"
+    local preflight_valid_tags="CLI,SYS,FS,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,CUSTOM:<name>,MAIL,DB,APP,CRON,LOG,SNAPPDF,PERM"
     local -A allowed_args=(
         [checks]=1
         [check]=1
@@ -201,6 +201,9 @@ run_preflight() {
     declare -gA PF_ALLOW=()
     # shellcheck disable=SC2034
     declare -gA PF_DENY=()
+    # Shared by the filter parser and the hook runner for this invocation.
+    local -A hook_include=() hook_exclude=()
+    local all_hooks=false
     declare -ga unknown_checks=()
     if [[ -n "$checks_filter" ]]; then
         preflight_apply_filter "$checks_filter" "allow"
@@ -374,7 +377,8 @@ run_preflight() {
     if [[ -n "${PF_ALLOW[CUSTOM]:-}" ]] && should_run CUSTOM; then
         health_hooks_emit_preflight
     elif [[ -z "$checks_filter" && "${INM_HEALTH_QUEUE_ENABLE:-}" == true ]] && should_run CUSTOM; then
-        health_hooks_emit_preflight queue
+        hook_include[queue]=1
+        health_hooks_emit_preflight
     fi
 
     if should_run "MAIL"; then

@@ -82,10 +82,10 @@ inm env set cli INM_HEALTH_QUEUE_ENABLE=true
 
 ### 4. Verify the result
 
-Run all local checks and look for the `queue` result. The table assumes `warn_at=100`.
+Run only the queue check. The table assumes `warn_at=100`.
 
 ```bash
-inm core health --checks=CUSTOM
+inm core health --checks=CUSTOM:queue
 ```
 
 | Result | Meaning |
@@ -125,32 +125,46 @@ Run these commands as the application user.
 
 ```bash
 chmod +x .inmanage/hooks/health.d/export.sh
-inm core health --checks=CUSTOM
+inm core health --checks=CUSTOM:export
 ```
 
 Each script contributes one result. Exit `0` means OK, `1` means WARN and any other exit means ERR. The example treats rate limiting as a warning. Reports show the filename and exit code. INmanage discards script output. Run the script directly to troubleshoot it.
 
+## Select which hooks to run
+
+Use the exact filename without `.sh` after `CUSTOM:`. For example, `CUSTOM:export` selects `export.sh`. A missing named script reports an error. Add `--dry-run` to preview the selection without executing scripts.
+
+| Task | Command |
+| --- | --- |
+| Preview all enabled hooks | `inm core health --checks=CUSTOM --dry-run` |
+| Check the database and the queue | `inm core health --checks=DB,CUSTOM:queue` |
+| Run two hooks | `inm core health --checks=CUSTOM:queue,CUSTOM:export` |
+| Run all hooks except the export check | `inm core health --checks=CUSTOM --exclude=CUSTOM:export` |
+
+Exclusions take precedence. `--exclude=CUSTOM` skips every hook, including an automatically enabled queue check.
+
 ## Include checks in the heartbeat
 
-Running `inm core health --checks=CUSTOM` tests all enabled local scripts once. To repeat the checks, use a [scheduled heartbeat](../index.md#heartbeat-notifications-inmanage).
+For a [scheduled heartbeat](../index.md#heartbeat-notifications-inmanage), use the same filters in `.inmanage/.env.inmanage`. If you only want to add the queue to the default checks, leave the include list empty and set `INM_HEALTH_QUEUE_ENABLE=true`.
 
-| What you want | What to configure |
-| --- | --- |
-| Add only the queue to the default checks | Set `INM_HEALTH_QUEUE_ENABLE=true` and leave the include list empty. |
-| Include your own scripts or use an existing list | Append `CUSTOM` to `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE`. Keep the other tags you need. |
-| Receive warnings as well as errors | Set `INM_NOTIFY_HEARTBEAT_LEVEL=WARN`. |
+An explicit include list replaces the defaults. For example, to check the database and queue regularly while running the export check manually, use these settings.
 
-For example, `DB,HTTP,CUSTOM` selects just the database, configured HTTP endpoint and enabled local scripts. An explicit `--exclude=CUSTOM` skips all hooks. Use `--dry-run` to check selection without running scripts.
+```dotenv
+INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,CUSTOM:queue
+INM_NOTIFY_HEARTBEAT_LEVEL=WARN
+```
+
+Keep any other tags you need. Use `CUSTOM` to include all enabled scripts, including future additions. To skip one, set `INM_NOTIFY_HEARTBEAT_CHECK_EXCLUDE=CUSTOM:export`.
 
 ### Disable a check
 
-To disable the queue even when `CUSTOM` is selected, run the following command. An empty setting lets `CUSTOM` run the script.
+To disable the queue even when `CUSTOM` is selected, run the following command. An empty setting allows both `CUSTOM` and `CUSTOM:queue` to run the script.
 
 ```bash
 inm env set cli INM_HEALTH_QUEUE_ENABLE=false
 ```
 
-To disable another hook, move it out of `health.d/`. Remove `CUSTOM` from your filters if the directory is empty.
+To disable another hook, move it out of `health.d/`. Remove its name from your filters and remove `CUSTOM` if the directory is empty.
 
 ## Provision custom checks unattended
 
@@ -166,7 +180,7 @@ Configure your notification destination and mail or webhook settings as part of 
 INM_HEALTH_TEMPLATES=queue
 INM_NOTIFY_ENABLE=true
 INM_NOTIFY_HEARTBEAT_ENABLE=true
-INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,CUSTOM
+INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,CUSTOM:queue
 INM_NOTIFY_HEARTBEAT_LEVEL=WARN
 ```
 
@@ -176,7 +190,7 @@ During `inm core install --provision`, the installer copies the bundled template
 
 For a database worker, have your deployment automation place a copy of `queue.sh` with `queue=database:default` in `.inmanage/hooks/health.d/` before installation. Give the application user execute permission. Omit `INM_HEALTH_TEMPLATES` when you supply the script yourself. For synchronous processing, skip the queue check entirely.
 
-For your own scripts, deploy executable files into `.inmanage/hooks/health.d/` as the application user before installation. Include `CUSTOM` in the heartbeat list. For example, an automation task can place a site-specific `export.sh` there alongside the bundled queue check. After startup, run `inm core health --checks=CUSTOM` as that user to verify the configured services.
+For your own scripts, deploy executable files into `.inmanage/hooks/health.d/` as the application user before installation. Add each selector, such as `CUSTOM:export`, to the heartbeat list. For example, an automation task can place a site-specific `export.sh` there alongside the bundled queue check. After startup, run `inm core health --checks=CUSTOM` as that user to verify the configured services.
 
 ## Maintain and troubleshoot hooks
 

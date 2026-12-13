@@ -34,7 +34,7 @@ echo private-output >&2
 HOOK
 chmod +x "$hooks/export.sh"
 health --checks=CUSTOM --dry-run
-expect 'health hooks skipped'
+expect 'would run export.sh'
 health --checks=CLI,CUSTOM --exclude=CUSTOM || :
 [[ ! -e ran ]]
 health --checks=CUSTOM
@@ -49,6 +49,45 @@ health --notify-heartbeat
 expect 'OK=1 WARN=1 ERR=0'
 expect 'Aggregate status: WARN'
 
+rm ran
+health --checks=CUSTOM:check-1,CUSTOM:check-1
+expect 'OK=0 WARN=1 ERR=0'
+[[ ! -e ran ]]
+health --checks=CUSTOM --exclude=CUSTOM:export
+expect 'OK=0 WARN=1 ERR=0'
+[[ ! -e ran ]]
+health --checks=CLI,CUSTOM:export --exclude=CUSTOM
+[[ ! -e ran ]]
+health --checks=CUSTOM:export,CUSTOM:check-1 --exclude=CUSTOM:export --dry-run
+expect 'would run check-1.sh'
+if grep -q 'would run export.sh' report; then exit 1; fi
+[[ ! -e ran ]]
+if health --checks=CUSTOM:missing,CUSTOM:check-1; then exit 1; fi
+expect 'Missing health hook: missing.sh'
+for invalid in CUSTOM: CUSTOM:../export 'CUSTOM:*' CUSTOM:export:other; do
+    if health --checks="$invalid"; then exit 1; fi
+done
+cp "$hooks/check-1.sh" "$hooks/Case.test.sh"
+health --checks=custom:Case.test
+expect 'Case.test.sh (exit 1)'
+rm "$hooks/Case.test.sh"
+cp "$hooks/export.sh" "$hooks/queue.sh"
+printf 'INM_EXEC_USER=%s\nINM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=CUSTOM:export,CUSTOM:check-1\nINM_NOTIFY_HEARTBEAT_CHECK_EXCLUDE=CUSTOM:export\nINM_NOTIFY_ENABLE=false\nINM_HEALTH_QUEUE_ENABLE=false\n' "$(id -un)" > .inmanage/.env.inmanage
+health --notify-heartbeat
+expect 'OK=0 WARN=1 ERR=0'
+health --checks=CUSTOM:queue
+expect 'Queue hook disabled'
+[[ ! -e ran ]]
+printf 'INM_EXEC_USER=%s\nINM_HEALTH_CHECK_INCLUDE=CUSTOM\nINM_HEALTH_CHECK_EXCLUDE=CUSTOM:queue,CUSTOM:export\n' "$(id -un)" > .inmanage/.env.inmanage
+health
+expect 'OK=0 WARN=1 ERR=0'
+[[ ! -e ran ]]
+printf 'INM_EXEC_USER=%s\nINM_HEALTH_QUEUE_ENABLE=true\n' "$(id -un)" > .inmanage/.env.inmanage
+health --checks=CUSTOM:queue --exclude=CUSTOM:queue
+[[ ! -e ran ]]
+rm "$hooks/queue.sh"
+health --checks=CUSTOM:export
+[[ -f ran ]]
 for code in 2 7; do
     printf '#!/usr/bin/env bash\nexit %s\n' "$code" > "$hooks/check-$code.sh"
     chmod +x "$hooks/check-$code.sh"

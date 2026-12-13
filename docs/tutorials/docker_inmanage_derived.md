@@ -165,11 +165,11 @@ docker compose -f docker-compose.yml -f compose.derived.yml \
     mkdir -p .inmanage/hooks/health.d
     cp -n /opt/inmanage/templates/queue.sh .inmanage/hooks/health.d/queue.sh
     chmod 750 .inmanage/hooks/health.d/queue.sh
-    inm core health --checks=CUSTOM
+    inm core health --checks=CUSTOM:queue
   '
 ```
 
-The active copy lives on the host at `inmanage-ops/.inmanage/hooks/health.d/queue.sh` and survives image rebuilds. Adjust the queue and warning threshold there. To include warnings in the scheduled report, set `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,HTTP,CUSTOM` and `INM_NOTIFY_HEARTBEAT_LEVEL=WARN` in the host's `inmanage-ops/.inmanage/.env.inmanage`.
+The active copy lives on the host at `inmanage-ops/.inmanage/hooks/health.d/queue.sh` and survives image rebuilds. Adjust the queue and warning threshold there. To include warnings in the scheduled report, set `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,HTTP,CUSTOM:queue` and `INM_NOTIFY_HEARTBEAT_LEVEL=WARN` in the host's `inmanage-ops/.inmanage/.env.inmanage`.
 
 ### Update the images
 

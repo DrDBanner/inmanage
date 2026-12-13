@@ -191,10 +191,6 @@ run_hook() {
 health_hooks_emit_preflight() {
     local dir script name runner rc status
     dir="$(resolve_hooks_dir)/health.d"
-    if [[ "${DRY_RUN:-false}" == true ]]; then
-        add_result INFO CUSTOM "Dry run: health hooks skipped"
-        return
-    fi
     if (( EUID == 0 )); then
         add_result ERR CUSTOM "Run health hooks as the application user"
         return
@@ -214,26 +210,31 @@ health_hooks_emit_preflight() {
         add_result ERR CUSTOM "Health hooks require timeout or gtimeout"
         return
     }
-    local found=false
+    local found=false hook
     for script in "$dir"/*.sh; do
-        if [[ "${script##*/}" == queue.sh ]]; then
-            if [[ "${INM_HEALTH_QUEUE_ENABLE:-}" == false ]]; then
-                add_result INFO CUSTOM "Queue hook disabled"
-                found=true
-                continue
-            fi
-        elif [[ "${1:-}" == queue ]]; then
-            continue
-        fi
         [[ -e "$script" || -L "$script" ]] || continue
         found=true
         name="${script##*/}"
         if [[ ! "$name" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.sh$ ]]; then
-            add_result ERR CUSTOM "Invalid health hook filename"
+            if [[ "$all_hooks" == true ]]; then
+                add_result ERR CUSTOM "Invalid health hook filename"
+            fi
+            continue
+        fi
+        hook="${name%.sh}"
+        [[ "$all_hooks" == true || -n "${hook_include[$hook]:-}" ]] || continue
+        unset 'hook_include[$hook]'
+        [[ -z "${hook_exclude[$hook]:-}" ]] || continue
+        if [[ "$name" == queue.sh && "${INM_HEALTH_QUEUE_ENABLE:-}" == false ]]; then
+            add_result INFO CUSTOM "Queue hook disabled"
             continue
         fi
         if [[ ! -f "$script" || ! -x "$script" || -L "$script" ]]; then
             add_result ERR CUSTOM "$name must be a regular executable file"
+            continue
+        fi
+        if [[ "${DRY_RUN:-false}" == true ]]; then
+            add_result INFO CUSTOM "Dry run: would run $name"
             continue
         fi
         rc=0
@@ -249,7 +250,11 @@ health_hooks_emit_preflight() {
         esac
         add_result "$status" CUSTOM "$name (exit $rc)"
     done
-    if [[ "$found" == false ]]; then
+    for hook in "${!hook_include[@]}"; do
+        [[ -z "${hook_exclude[$hook]:-}" ]] || continue
+        add_result ERR CUSTOM "Missing health hook: $hook.sh"
+    done
+    if [[ "$all_hooks" == true && "$found" == false ]]; then
         add_result ERR CUSTOM "No health hooks found in $dir"
     fi
 }

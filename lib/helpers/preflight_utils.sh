@@ -160,10 +160,30 @@ format_check_label() {
 preflight_apply_filter() {
     local filter="$1"
     local mode="$2"
-    local c norm
+    local c norm hook prefix
     IFS=',' read -ra tmp_checks <<<"$filter"
     for c in "${tmp_checks[@]}"; do
+        # Parse names before tag normalization strips punctuation and folds case.
+        if [[ "$c" == *:* ]]; then
+            prefix="${c%%:*}"
+            if [[ "${prefix^^}" =~ ^[[:space:]]*CUSTOM$ &&
+                  "${c#*:}" =~ ^([a-zA-Z0-9_][a-zA-Z0-9_.-]*)[[:space:]]*$ ]]; then
+                hook="${BASH_REMATCH[1]}"
+                if [[ "$mode" == allow ]]; then
+                    PF_ALLOW[CUSTOM]=1
+                    hook_include["$hook"]=1
+                else
+                    hook_exclude["$hook"]=1
+                fi
+            else
+                unknown_checks+=("$c")
+            fi
+            continue
+        fi
         norm="$(normalize_check_tag "$c")"
+        if [[ "$norm" == CUSTOM && "$mode" == allow ]]; then
+            all_hooks=true
+        fi
         if [[ -n "$norm" ]]; then
             if [[ "$mode" == "allow" ]]; then
                 PF_ALLOW["${norm}"]=1
