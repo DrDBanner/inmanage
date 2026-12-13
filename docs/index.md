@@ -1867,6 +1867,8 @@ Example (full environment, Debian/Ubuntu) playbook snippets:
 ## Recipes & Tutorials (Environments)
 
 - [Custom health checks and the Artisan queue template](./tutorials/custom_health_checks.md)
+- **Debian 13 (Trixie) VM, full stack**: [Invoice Ninja installation on a Debian 13 VM](./tutorials/install_invoiceninja_debian13_trixie_vm.md)
+- **Windows**: [Prepare Debian on WSL 2](./tutorials/debian_wsl.md)
 - **Debian 12 (Bookworm) VM, full stack**: [Invoice Ninja installation on a Debian 12 VM](./tutorials/install_invoiceninja_debian12_bookworm_vm.md)
 - **Ansible full environment (Debian/Ubuntu)**: [Invoice Ninja installation with Ansible](./tutorials/ansible_full_environment.md)
 - **Docker + INmanage**: [Invoice Ninja Docker setup with INmanage](./tutorials/docker_inmanage.md)

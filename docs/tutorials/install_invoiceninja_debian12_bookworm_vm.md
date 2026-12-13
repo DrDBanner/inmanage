@@ -9,7 +9,6 @@ This guide uses the INmanage convenience flow: a single `.env.provision` drives 
 ## 1. Table of Contents
 
 - [2. Getting Started](#2-getting-started)
-  - [2.1. Invoice Ninja on Windows WSL](#21-run-invoice-ninja-on-windows-wsl)
 - [3. Login via SSH](#3-login-via-ssh)
 - [4. Name resolution (DNS)](#4-name-resolution-dns)
 - [5. General dependencies](#5-general-dependencies)
@@ -21,7 +20,9 @@ This guide uses the INmanage convenience flow: a single `.env.provision` drives 
 
 ## 2. Getting Started
 
-- Clean Debian 12.xx (bookworm) on any VM Host (wsl, utm, vmware, qemu, virtualbox, docker, you name it)
+For Windows, [prepare Debian on WSL 2](./debian_wsl.md). For Debian 13, follow the [Trixie guide](./install_invoiceninja_debian13_trixie_vm.md).
+
+- Clean Debian 12 (Bookworm) VM
   - Create machine, attach your matching [.iso file](https://www.debian.org/releases/bookworm/debian-installer/) (amd64 most likely), launch, follow installation procedure
 - During setup
   - Create root user with password
@@ -31,197 +32,6 @@ This guide uses the INmanage convenience flow: a single `.env.provision` drives 
 
 > [!NOTE]
 > These VM machines do not have any local firewall rules set. So, any local service shall be accessible from the get go, as long as your virtualization host's setup aligns. This setup is not meant for public facing machines.
-
-### 2.1 Run Invoice Ninja on Windows WSL
-
-#### Optional Tutorial
-
-WSL (Windows Subsystem for Linux) allows you to run a Linux environment directly on Windows 10 and above, making it easy to set up and manage Linux-based applications without leaving your Windows system. If you're on Windows, WSL provides a convenient way to run Invoice Ninja in a VM with minimal setup. Take a moment to get familiar with WSL to streamline your installation process.
-
-WSL & Debian VM Setup on Windows (steps 2.1.1–2.1.7).
-
-### 2.1.1. Enable WSL and Virtual Machine Platform
-
-Open a terminal as **Administrator** (Press `[WIN]`, type `Terminal`, right click -> select `run as Administrator`.) and enable WSL:
-
-*This enables or switches to WSL1. If you already use WSL you can skip it and just install the Debian image.*
-```powershell
-dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
-```
-
-Restart your computer.
-
-### 2.1.2. Install Debian
-
-After a successful restart of your computer open a Terminal as your current user and paste these commands.
-
-*If you already use WSL2 skip the `--set-default-version` part.*
-
-```powershell
-wsl --set-default-version 1
-wsl --install Debian
-
-# Enter a Username and a Password when prompted.
-# Username shall not have empty spaces.
-```
-
-> ## NOTE
->
-> *This WSL VM automatically has the IP-Address of your local Windows and your Firewall may need to be taught to accept connections on port 443 in order to serve the https:// webinterface.*
->
-> And in order to disable the VM get crawled by Windows Defender Antimalware Service.
-> Paste this to the terminal as **Administrator** only if you use Microsoft Defender:
-> ```text
-> New-NetFirewallRule -DisplayName "Allow HTTPS Inbound" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow
->
-> Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Packages\TheDebianProject.DebianGNULinux_*\LocalState"
-> ```
-
-### 2.1.4. Launch Debian Terminal
-
-Open Terminal as your current user
-
-```text
-wsl -d Debian
-```
-This command logs you into the Debian VM.
-
-### 2.1.6. Update Debian
-
-Update package lists and upgrade packages:
-```bash
-sudo apt update && sudo apt upgrade -y
-
-# Install some dependencies NOW!
-
-sudo apt install -y git curl wget unzip zip htop openssh-client libc-bin openssl
-```
-
-### 2.1.8. Scheduler Task – Autostart and Shutdown the VM on Windows Start and Shutdown
-
-To automatically start and stop your WSL Debian VM with Windows:
-
-**Autostart on Windows boot:**
-1. Press `[WIN]` and type `Task Scheduler`, then open it.
-1. Click **Create Task**.
-1. Under **General**, name it (e.g., `Start WSL Debian`).
-1. Go to **Triggers** tab, click **New**, set **Begin the task** to `At startup`.
-1. Go to **Actions** tab, click **New**, set **Action** to `Start a program`.
-1. In **Program/script**, enter:
-
-    ```text
-    wsl -d Debian
-    ```
-1. Click **OK** to save.
-
-**Shutdown on Windows shutdown:**
-1. Create another task as above, but in **Triggers** set **Begin the task** to `On shutdown`.
-1. In **Actions**, use:
-
-    ```text
-    wsl --shutdown
-    ```
-1. Click **OK**.
-
-This ensures your Debian VM starts with Windows and shuts down cleanly when Windows powers off.
-
-### 2.1.9. Ready to Continue
-
-You can now proceed with the tutorial – jump to [4. Name resolution (DNS)](#4-name-resolution-dns) and right after that skip to [6. Webserver](#6-webserver) since sudo is already available on the WSL Debian VM. All further commands should be run within your Debian terminal as your created VM's user.
-
-*You can login to the WSL VM at any time from a new terminal by executing `wsl -d Debian`*
-
-### 2.1.10. WSL 1 Issues
-
-#### php-fpm via socket
-
-On WSL1 I was not able to get php-fpm properly working. In order to fix that you need to switch to a TCP based listener. Fortunately I created a script for that. Note: You need that with WSL1 only.
-
-*Copy and paste the following into your terminal to create the patch script. Run it as root after setting up the webserver and database, but before installing Invoice Ninja with INmanage.*
-
-```bash
-cat > patch_phpfpm_socket_wsl1.sh <<'EOF'
-#!/bin/bash
-
-set -e
-
-NGINX_SITES="/etc/nginx/sites-available"
-
-for dir in /etc/php/*/fpm; do
-  [ -d "$dir" ] || continue
-
-  PHPVER=$(basename "$(dirname "$dir")")
-  PHP_POOL_CONF="$dir/pool.d/www.conf"
-  PHP_MAIN_CONF="$dir/php-fpm.conf"
-
-  echo "Patching PHP $PHPVER – pool config: $PHP_POOL_CONF"
-
-  if ! grep -q "^listen = 127.0.0.1:9000" "$PHP_POOL_CONF"; then
-    sudo sed -i \
-      -e '/^listen\s*=/{/127.0.0.1:9000/!s/^/;/}' \
-      -e '/^listen\s*=/{/127.0.0.1:9000/!a\
-listen = 127.0.0.1:9000
-}' \
-      -e '/^listen\.owner\s*=/{s/^/;/}' \
-      -e '/^listen\.group\s*=/{s/^/;/}' \
-      -e '/^listen\.mode\s*=/{s/^/;/}' \
-      "$PHP_POOL_CONF"
-  else
-    echo "  → Already using 127.0.0.1:9000"
-  fi
-
-  echo "Patching PHP $PHPVER – main config: $PHP_MAIN_CONF (log_level)"
-  if grep -q "^log_level\s*=\s*warning" "$PHP_MAIN_CONF" && ! grep -q "^log_level\s*=\s*alert" "$PHP_MAIN_CONF"; then
-    sudo sed -i \
-      -e '/^log_level\s*=\s*warning/{s/^/;/;a\
-log_level = alert
-}' \
-      "$PHP_MAIN_CONF"
-  else
-    echo "  → log_level already set or patched"
-  fi
-done
-
-echo "Searching nginx sites in $NGINX_SITES for fastcgi_pass unix:"
-for file in "$NGINX_SITES"/*; do
-  [ -f "$file" ] || continue
-
-  if grep -q "^\s*fastcgi_pass unix:" "$file"; then
-    echo "Patching: $file"
-
-    if ! grep -q "fastcgi_pass 127.0.0.1:9000;" "$file"; then
-      sudo sed -i \
-        -e '/^\s*fastcgi_pass unix:/s/^/#/' \
-        -e '/^\s*#\s*fastcgi_pass unix:/a\
-    fastcgi_pass 127.0.0.1:9000;
-' "$file"
-    else
-      echo "  → 127.0.0.1:9000 already present"
-    fi
-  fi
-done
-
-echo "Done. Restart affected services manually:"
-for dir in /etc/php/*/fpm; do
-  [ -d "$dir" ] || continue
-  PHPVER=$(basename "$(dirname "$dir")")
-  echo "  sudo service php${PHPVER}-fpm restart"
-done
-echo "  sudo service nginx reload"
-EOF
-
-chmod +x patch_phpfpm_socket_wsl1.sh
-```
-
-#### SNAPPDF on WSL1
-
-*Snappdf seems not to work on WSL 1 VMs.*
-Set the variable in `.env.provision` before running the provisioned install:
-```text
-PDF_GENERATOR=hosted_ninja
-```
-
-
 
 ## 3. Login via SSH
 
@@ -238,10 +48,6 @@ Somewhere around the `inet` lines you'll see your local IP address (e.g. like: 1
 
 > [!NOTE]
 > *If you are faced with a graphical user interface you'll need to open a terminal window within the VM in order to gather the IP information. You can obtain from below how that's done. Keep in mind to switch to a new terminal on your local machine once you obtained the IP address.*
-
-### 3.1. Open Terminal
-
-The terminal can be opened like the following examples.
 
 ### 3.1. Open a terminal
 
@@ -318,7 +124,7 @@ ping billing.debian12vm.local
 ```
 *You can set any Domain name you want, but you'll need to adapt all the later occurances of this domain name in the upcoming configurations. So, keeping as is, may save you some valuable time.*
 
-### 4.3. Public Servers / DNS
+### 4.3. Public servers and DNS
 
 If your VM is publicly hosted, DNS and certificate settings depend on how your domain is configured. This could be managed by your hosting provider or a third-party DNS service. The same applies if you're using a local DNS server within your LAN.
 
@@ -529,24 +335,14 @@ Now test and start webserver and install autostart for php fpm and webserver
 ```bash
 sudo nginx -t
 
-if systemctl is-system-running --quiet 2>/dev/null; then
-   sudo systemctl enable php8.4-fpm
-   sudo systemctl start php8.4-fpm
-   sudo systemctl enable nginx
-   sudo systemctl start nginx
-else
-  sudo /etc/init.d/php8.4-fpm start
-  sudo service nginx start
-  grep -q 'php8.4-fpm' ~/.bashrc || echo "pgrep php-fpm8.4 >/dev/null || sudo /etc/init.d/php8.4-fpm start" >> ~/.bashrc
-  grep -q 'pgrep nginx' ~/.bashrc || echo 'pgrep nginx >/dev/null || sudo service nginx start' >> ~/.bashrc
-fi
+sudo systemctl enable --now php8.4-fpm nginx
 
 ## If any error occour, fix them and rerun this code block.
 ```
 
 ## 7. Database
 
-### 7.1. mariadb
+### 7.1. MariaDB
 
 
 This code installs the database, enables the service, and provides the user `root` user with a standard password.
@@ -554,13 +350,7 @@ This code installs the database, enables the service, and provides the user `roo
 ```bash
 sudo apt install mariadb-server mariadb-client -y
 
-if systemctl is-system-running --quiet 2>/dev/null; then
-  sudo systemctl enable mariadb
-  sudo systemctl start mariadb
-else
-  sudo service mariadb start
-  grep -q 'pgrep -x mysqld' ~/.bashrc || echo 'pgrep -x mysqld >/dev/null || sudo service mariadb start' >> ~/.bashrc
-fi
+sudo systemctl enable --now mariadb
 
 sleep 5
 
@@ -654,6 +444,8 @@ INM_NOTIFY_HEARTBEAT_TIME=06:00
 If your MariaDB root user uses socket auth, set `DB_ELEVATED_PASSWORD=auth_socket` instead of a password and run the install with sudo.
 
 When you include valid `MAIL_*` SMTP settings and the minimum notification keys (`INM_NOTIFY_ENABLE`, `INM_NOTIFY_TARGETS_LIST`, `INM_NOTIFY_HEARTBEAT_ENABLE`, `INM_NOTIFY_HEARTBEAT_LEVEL`), the installer auto-installs the heartbeat cron job and sends a test mail. Otherwise, it installs only the essential cron jobs (artisan + backup).
+
+If you run a queue worker or want the heartbeat to check connected services, [provision custom checks](./custom_health_checks.md#provision-custom-checks-unattended) before installation. On an existing server, [activate the Artisan queue check](./custom_health_checks.md#monitor-an-artisan-queue) as the application user.
 
 <a href="https://github.com/user-attachments/assets/999051b4-ad27-46f6-b75d-10975c56d3ba" target="_blank">
   <img src="https://github.com/user-attachments/assets/dcaa1fc8-727b-4cae-b13f-3818763a76e2" alt="Install IN" width="100%">
