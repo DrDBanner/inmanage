@@ -68,7 +68,7 @@ run_preflight() {
     trap preflight_cleanup_created_dirs RETURN
 
     # Optional check filter (CSV of tags, e.g., CLI,SYS,FS,DB,WEB,PHP,EXT,NET,MAIL,APP,CRON,SNAPPDF,PERM).
-    local preflight_valid_tags="CLI,SYS,FS,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,MAIL,DB,APP,CRON,LOG,SNAPPDF,PERM"
+    local preflight_valid_tags="CLI,SYS,FS,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF,PERM"
     local -A allowed_args=(
         [checks]=1
         [check]=1
@@ -368,6 +368,13 @@ run_preflight() {
 
     if should_run "HTTP" && [[ -n "${INM_HEALTH_HTTP_URL:-}" || -n "${PF_ALLOW[HTTP]:-}" ]]; then
         http_health_emit_preflight add_result
+    fi
+
+    # Only an explicit CUSTOM selection may run every local hook.
+    if [[ -n "${PF_ALLOW[CUSTOM]:-}" ]] && should_run CUSTOM; then
+        health_hooks_emit_preflight
+    elif [[ -z "$checks_filter" && "${INM_HEALTH_QUEUE_ENABLE:-}" == true ]] && should_run CUSTOM; then
+        health_hooks_emit_preflight queue
     fi
 
     if should_run "MAIL"; then

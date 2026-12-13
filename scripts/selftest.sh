@@ -941,7 +941,12 @@ if [[ "$NO_DEFAULTS" != true ]]; then
     if [[ "$SKIP_SNAPPDF" == true ]]; then
         CHECKS=("${CHECKS[@]/SNAPPDF}")
     fi
-    CHECKS=("${CHECKS[@]/}")
+    # Omitted checks must not leave empty tags in the comma-separated list.
+    for index in "${!CHECKS[@]}"; do
+        if [[ -z "${CHECKS[$index]}" ]]; then
+            unset 'CHECKS[index]'
+        fi
+    done
     CHECKS_CSV="$(IFS=,; echo "${CHECKS[*]}")"
 
     run_inm_repeat "core health" "$REPEAT" core health --checks="$CHECKS_CSV" "${COMMON_ARGS[@]}"

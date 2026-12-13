@@ -164,6 +164,7 @@ apply_inm_keys_from_provision() {
         [[ "$trimmed" =~ ^# ]] && continue
         if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(INM_[A-Za-z0-9_]+)[[:space:]]*=(.*)$ ]]; then
             key="${BASH_REMATCH[2]}"
+            [[ "$key" == INM_HEALTH_TEMPLATES ]] && continue
             raw="${BASH_REMATCH[3]}"
             sensitive=false
             if _env_key_is_sensitive "$key"; then

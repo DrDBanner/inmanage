@@ -186,3 +186,149 @@ run_hook() {
     log ok "[HOOK] Completed: $event"
     return 0
 }
+
+# Health hooks report through the preflight summary, including heartbeat.
+health_hooks_emit_preflight() {
+    local dir script name runner rc status
+    dir="$(resolve_hooks_dir)/health.d"
+    if [[ "${DRY_RUN:-false}" == true ]]; then
+        add_result INFO CUSTOM "Dry run: health hooks skipped"
+        return
+    fi
+    if (( EUID == 0 )); then
+        add_result ERR CUSTOM "Run health hooks as the application user"
+        return
+    fi
+    # Resolve directory symlinks before checking the update boundary.
+    if [[ -d "$dir" ]]; then
+        dir="$(cd -P -- "$dir" && pwd -P)" || {
+            add_result ERR CUSTOM "Cannot access health hook directory"
+            return
+        }
+        if [[ "$dir/" == "${SCRIPT_DIR%/}/"* ]]; then
+            add_result ERR CUSTOM "Keep health hooks outside the INmanage installation"
+            return
+        fi
+    fi
+    runner="$(type -P timeout || type -P gtimeout)" || {
+        add_result ERR CUSTOM "Health hooks require timeout or gtimeout"
+        return
+    }
+    local found=false
+    for script in "$dir"/*.sh; do
+        if [[ "${script##*/}" == queue.sh ]]; then
+            if [[ "${INM_HEALTH_QUEUE_ENABLE:-}" == false ]]; then
+                add_result INFO CUSTOM "Queue hook disabled"
+                found=true
+                continue
+            fi
+        elif [[ "${1:-}" == queue ]]; then
+            continue
+        fi
+        [[ -e "$script" || -L "$script" ]] || continue
+        found=true
+        name="${script##*/}"
+        if [[ ! "$name" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.sh$ ]]; then
+            add_result ERR CUSTOM "Invalid health hook filename"
+            continue
+        fi
+        if [[ ! -f "$script" || ! -x "$script" || -L "$script" ]]; then
+            add_result ERR CUSTOM "$name must be a regular executable file"
+            continue
+        fi
+        rc=0
+        INM_INSTALLATION_PATH="${INM_INSTALLATION_PATH:-}" INM_RUNTIME_PHP_BIN="${INM_RUNTIME_PHP_BIN:-}" \
+        INM_HOOK_STAGE=health INM_HOOK_NAME="${name%.sh}" \
+            INM_HOOK_EVENT="health-${name%.sh}" INM_HOOK_SCRIPT="$script" \
+            "$runner" -k 2 10 "$script" </dev/null >/dev/null 2>&1 || rc=$?
+        case "$rc" in
+            0) status=OK ;;
+            1) status=WARN ;;
+            124|137) status=ERR; name="$name timed out or killed" ;;
+            *) status=ERR ;;
+        esac
+        add_result "$status" CUSTOM "$name (exit $rc)"
+    done
+    if [[ "$found" == false ]]; then
+        add_result ERR CUSTOM "No health hooks found in $dir"
+    fi
+}
+
+# Provision only explicitly requested templates. Publish complete files without
+# overwriting operator edits, including when two deployments overlap.
+provision_health_templates() {
+    local requested="$1" dir name target tmp runner rc=0
+    [[ -n "$requested" ]] || return 0
+    if [[ "$requested" != queue ]]; then
+        log err "[PROV] Unknown health template: $requested (available: queue)"
+        return 1
+    fi
+    if [[ "${DRY_RUN:-false}" == true ]]; then
+        log info "[DRY-RUN] Would provision health template: $requested"
+        return 0
+    fi
+    dir="$(resolve_hooks_dir)/health.d"
+    mkdir -p "$dir" || return 1
+    dir="$(cd -P -- "$dir" && pwd -P)" || return 1
+    if [[ "$dir/" == "${SCRIPT_DIR%/}/"* ]]; then
+        log err "[PROV] Keep health hooks outside the INmanage installation"
+        return 1
+    fi
+    name="$requested.sh"
+    target="$dir/$name"
+    if [[ -n "${2:-}" && ( -e "$target" || -L "$target" ) ]]; then
+        return 1
+    fi
+    if [[ ! -e "$target" && ! -L "$target" ]]; then
+        tmp="$(mktemp "$dir/.health.XXXXXX")" || return 1
+        if ! sed "s/^queue=redis:default$/queue=${2:-redis:default}/" "$SCRIPT_DIR/templates/$name" >"$tmp" ||
+            ! chmod 750 "$tmp"; then
+            rm -f "$tmp"
+            return 1
+        fi
+        if [[ -n "${2:-}" ]]; then
+            runner="$(type -P timeout || type -P gtimeout)" || {
+                rm -f "$tmp"
+                return 1
+            }
+            INM_INSTALLATION_PATH="$INM_INSTALLATION_PATH" INM_RUNTIME_PHP_BIN="${INM_RUNTIME_PHP_BIN:-php}" \
+                "$runner" -k 2 10 "$tmp" </dev/null >/dev/null 2>&1 || rc=$?
+            if [[ "$rc" != 0 && "$rc" != 1 ]]; then
+                rm -f "$tmp"
+                return 1
+            fi
+        fi
+        if ! ln "$tmp" "$target" 2>/dev/null && [[ -n "${2:-}" ]]; then
+            rm -f "$tmp"
+            return 1
+        fi
+        rm -f "$tmp"
+    fi
+    if [[ ! -f "$target" || ! -x "$target" || -L "$target" ]]; then
+        log err "[PROV] Expected an executable health hook at $target"
+        return 1
+    fi
+    log info "[PROV] Health hook ready: $target"
+}
+
+# Probe the shipped template before enabling it on a fresh install. Never
+# execute or adopt a pre-existing, operator-managed hook during setup.
+enable_fresh_queue_hook() {
+    local app_env="$1" connection queue target
+    [[ "${INM_HEALTH_QUEUE_ENABLE:-}" != false ]] || return 0
+    [[ -f "$app_env" ]] || return 0
+    connection="$(read_env_value_safe "$app_env" QUEUE_CONNECTION)" || return 1
+    case "$connection" in
+        redis) queue="$(read_env_value_safe "$app_env" REDIS_QUEUE)" || return 1 ;;
+        database) queue=default ;;
+        *) return 0 ;;
+    esac
+    queue="${queue:-default}"
+    [[ "$queue" =~ ^[a-zA-Z0-9_.-]+$ ]] || return 1
+    target="$(resolve_hooks_dir)/health.d/queue.sh"
+    [[ ! -e "$target" && ! -L "$target" ]] || return 0
+    (( EUID != 0 )) || return 1
+    provision_health_templates queue "$connection:$queue" || return 1
+    env_set cli INM_HEALTH_QUEUE_ENABLE=true || return 1
+    log info "[INSTALL] Enabled queue health check for $connection:$queue"
+}

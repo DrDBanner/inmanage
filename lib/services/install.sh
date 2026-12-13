@@ -52,6 +52,8 @@ run_installation() {
     export INM_INSTALL_TIMESTAMP="$timestamp"
     latest_version="$(get_latest_version)"
     local install_path="${INM_INSTALLATION_PATH%/}"
+    local fresh_install=false
+    [[ -e "$install_path" ]] || fresh_install=true
     local install_parent
     install_parent="$(dirname "$install_path")"
     local install_name
@@ -152,7 +154,7 @@ run_installation() {
             else
                 log warn "[PROV] Provision file not found at: $env_file"
             fi
-        else
+        elif [[ ! -f "$env_file" ]]; then
             log warn "[PROV] Provision file missing: $env_file"
             log info "[PROV] Run 'inm spawn provision-file' or 'inm core install --help'."
         fi
@@ -179,6 +181,9 @@ run_installation() {
         elif [[ "$new_env_file" != "$env_file" ]]; then
             log warn "[PROV] Provision file path from INM_* not found; keeping $env_file"
         fi
+        local health_templates
+        health_templates="$(read_env_value_safe "$env_file" INM_HEALTH_TEMPLATES)" || return 1
+        provision_health_templates "$health_templates" || return 1
     fi
 
     run_hook "pre-install" || return 1
@@ -427,6 +432,10 @@ run_installation() {
         print_wizard_summary "$cron_ok" "$cron_jobs" "$cron_skipped"
     fi
 
+    if [[ "$fresh_install" == true && -z "${health_templates:-}" ]]; then
+        enable_fresh_queue_hook "${INM_PATH_APP_ENV_FILE:-$install_path/.env}" ||
+            log warn "[INSTALL] Queue check inactive. Verify Artisan, queue access, jq, timeout and hook permissions."
+    fi
     run_hook "post-install" || return 1
 
     if [[ "${NAMED_ARGS[override_enforced_user]:-}" == "true" || "${INM_OVERRIDE_ENFORCED_USER:-}" == "true" ]]; then

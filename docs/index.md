@@ -412,7 +412,7 @@ Health switches (`inm core health`):
 Filter tags:
 
 ```text
-CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,MAIL,DB,APP,CRON,LOG,SNAPPDF
+CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF
 ```
 
 Defaults via CLI config:
@@ -465,6 +465,12 @@ inm core health --exclude=FS,CRON
 > If you run `--fix-permissions` as root, add `--override-enforced-user` to avoid switching to the enforced user.
 
 `--format=compact` also affects notification summaries (email + webhook): sections with no WARN/ERR collapse to a single OK line.
+
+### Custom health checks
+
+On a fresh installation, INmanage enables the bundled queue check when it can verify a Redis or database queue with Artisan. You can adjust the warning threshold or switch the check off. You can also add your own scripts to monitor connected services and include their results in the heartbeat.
+
+[Activate the queue check or write your own health checks](./tutorials/custom_health_checks.md)
 
 ## Cron jobs (INmanage)
 
@@ -685,6 +691,7 @@ Legacy key names are auto-migrated once on load and removed; only canonical keys
 | `INM_UPDATE_CHECK_ENABLE` | `true` | Show startup update notice for app + CLI (uses last health check results). |
 | `INM_HEALTH_CHECK_INCLUDE` | empty | Include filter for health checks. |
 | `INM_HEALTH_CHECK_EXCLUDE` | empty | Exclude filter for health checks. |
+| `INM_HEALTH_QUEUE_ENABLE` | empty | `true` includes the installed queue hook in unfiltered health checks and heartbeats. `false` disables it. Empty leaves selection to `CUSTOM`. |
 | `INM_HEALTH_HTTP_URL` | empty | Optional HTTP or HTTPS endpoint for the `HTTP` check. |
 | `INM_HEALTH_HTTP_TIMEOUT_SECONDS` | `10` | Total HTTP request timeout in seconds. |
 | `INM_GH_API_CREDENTIALS` | empty | GitHub API credentials (`user:pass` or `token:x-oauth`). |
@@ -863,7 +870,7 @@ core:
                               --checks=TAG1,TAG2 --exclude=TAG1,TAG2
                               --fix-permissions --format=compact|full|failed --notify-test --notify-heartbeat
                               --override-enforced-user --no-cli-clear --debug --debuglevel=1|2 --dry-run
-                              (e.g., CLI,SYS,FS,PERM,DB,WEB,PHP,EXT,NET,HTTP,APP,CRON,SNAPPDF)
+                              (e.g., CLI,SYS,FS,PERM,DB,WEB,PHP,EXT,NET,HTTP,CUSTOM,APP,CRON,SNAPPDF)
 
   versions                    Show installed/latest/cached app versions [--show-changelog]
   get app                     Download app release to cache only (use --version=<v> or omit for latest)
@@ -903,7 +910,7 @@ self:
 spawn:
   provision-file              Generate provision file (manually)
                               --provision-file=path --backup-file=path | --latest-backup
-                              INM_* keys in .env.provision are applied to CLI config and stripped from app .env
+                              INM_* settings in .env.provision configure the installation and are stripped from app .env
                               Tip: DB_ELEVATED_PASSWORD=auth_socket enables local socket auth (localhost only; requires sudo)
 
 ----
@@ -997,10 +1004,11 @@ core install:
   - Optional: --no-backup-cron to skip the backup cron job
   - Optional: --backup-time=HH:MM for the backup cron schedule (default 03:24)
   - Optional: --heartbeat-time=HH:MM for the heartbeat cron schedule (default 06:00)
+  - Optional provision file setting: INM_HEALTH_TEMPLATES=queue (install a local health hook).
   - Optional hooks: pre-install and post-install (default .inmanage/hooks; override via INM_HOOK_DIR)
   - Optional: --bypass-check-sha to skip release digest verification (not recommended)
   - Tip: DB_ELEVATED_PASSWORD=auth_socket enables local socket auth (localhost only; requires sudo)
-  - Note: INM_* keys in .env.provision apply to CLI config and are stripped from app .env
+  - Note: INM_* settings in .env.provision configure the installation and are stripped from app .env
   - Docs: https://github.com/DrDBanner/inmanage/blob/main/docs/index.md
 ```
 <!-- END_CLI_HELP -->
@@ -1048,7 +1056,8 @@ core health (info):
   inm core health [--checks=TAG1,TAG2] [--exclude=TAG1,TAG2]
                        [--fix-permissions] [--format=compact|full|failed] [--notify-test] [--notify-heartbeat]
                        [--override-enforced-user] [--no-cli-clear] [--debug] [--debuglevel=1|2] [--dry-run]
-  Tags: CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,MAIL,DB,APP,CRON,LOG,SNAPPDF
+  Tags: CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF
+  CUSTOM: Run local health hooks. Unfiltered runs include the queue hook when enabled.
   HTTP: Check INM_HEALTH_HTTP_URL (direct 2xx, default timeout 10s).
   
   Docs: https://github.com/DrDBanner/inmanage/blob/main/docs/index.md
@@ -1133,7 +1142,7 @@ core clear-cache:
 ```text
 spawn provision-file:
   inm spawn provision-file [--provision-file=path] [--backup-file=path|--latest-backup]
-  - Note: INM_* keys in .env.provision apply to CLI config and are stripped from app .env
+  - Note: INM_* settings in .env.provision configure the installation and are stripped from app .env
   - Tip: DB_ELEVATED_PASSWORD=auth_socket enables local socket auth (localhost only; requires sudo)
   
   Docs: https://github.com/DrDBanner/inmanage/blob/main/docs/index.md
@@ -1366,13 +1375,14 @@ Provision file switches (`inm spawn provision-file`):
 > [!NOTE]
 > - A clean `.env.example` is bundled and used to seed `.env.provision`.
 > - Elevated credentials are removed from `.env.provision` after a successful provision.
-> - `INM_*` keys are allowed in `.env.provision` and are applied to the CLI config before install; they are stripped from the app `.env`.
+> - The installer applies `INM_*` settings to the CLI config and strips them from the app `.env`. It reads `INM_HEALTH_TEMPLATES` only during provisioning.
 > - If a heartbeat cron job is installed, INmanage applies sensible `INM_NOTIFY_*` defaults (only when unset) and runs a notify test when SMTP/webhook config is present.
 
 Provision config keys:
 
 | Key | Values | Description |
 | --- | --- | --- |
+| `INM_HEALTH_TEMPLATES` | `queue` | [Provision a local health hook](./tutorials/custom_health_checks.md#provision-custom-checks-unattended). |
 | `DB_ELEVATED_USERNAME` | user | Required only if the script should create the DB/user. |
 | `DB_ELEVATED_PASSWORD` | pass | Required only if the script should create the DB/user. Use `auth_socket` for local socket auth. |
 | `INM_BACKUP_MIGRATION_SOURCE` | `LATEST` or path | Use this backup after provision (set in `.env.provision` or `.env.inmanage`). |
@@ -1856,6 +1866,7 @@ Example (full environment, Debian/Ubuntu) playbook snippets:
 
 ## Recipes & Tutorials (Environments)
 
+- [Custom health checks and the Artisan queue template](./tutorials/custom_health_checks.md)
 - **Debian 12 (Bookworm) VM, full stack**: [Invoice Ninja installation on a Debian 12 VM](./tutorials/install_invoiceninja_debian12_bookworm_vm.md)
 - **Ansible full environment (Debian/Ubuntu)**: [Invoice Ninja installation with Ansible](./tutorials/ansible_full_environment.md)
 - **Docker + INmanage**: [Invoice Ninja Docker setup with INmanage](./tutorials/docker_inmanage.md)
