@@ -412,7 +412,7 @@ Health switches (`inm core health`):
 Filter tags:
 
 ```text
-CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,MAIL,DB,APP,CRON,LOG,SNAPPDF
+CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,MAIL,DB,APP,CRON,LOG,SNAPPDF
 ```
 
 Defaults via CLI config:
@@ -420,6 +420,13 @@ Defaults via CLI config:
 - `INM_HEALTH_CHECK_INCLUDE=TAG1,TAG2` (optional include filter)
 - `INM_HEALTH_CHECK_EXCLUDE=TAG1,TAG2` (optional exclude filter)
 - If a tag appears in both, exclude wins.
+
+The optional `HTTP` check sends a GET request to `INM_HEALTH_HTTP_URL` from the machine or container running INmanage. It accepts a direct HTTP 2xx response and reports other statuses, connection errors and timeouts as errors. HTTPS certificate verification stays enabled. Set `INM_HEALTH_HTTP_TIMEOUT_SECONDS` to change the total request timeout (default 10 seconds). Selecting `HTTP` explicitly requires a URL. An unfiltered health run skips the check when the URL is unset. `--dry-run` skips the request.
+
+```bash
+inm env set cli INM_HEALTH_HTTP_URL="https://billing.example.com/health"
+inm core health --checks=HTTP
+```
 
 Example:
 
@@ -567,7 +574,7 @@ inm core health --notify-test
 3. A mail is sent if any result is at or above `INM_NOTIFY_HEARTBEAT_LEVEL`.
 4. `INM_NOTIFY_HEARTBEAT_FORMAT_MODE` controls the heartbeat summary format.
 
-In Docker, run the heartbeat from the host (cron) or a small sidecar container. The app scheduler (`schedule:work`) does not run INmanage checks.
+In Docker, schedule INmanage on the host. A host job can start a one-shot sidecar for internal checks such as `DB,HTTP`. To probe the published application URL, run `HTTP` from the host or an independent monitoring system. Monitoring from another machine can also detect loss of the Docker host. See [Health and heartbeat in Docker](./tutorials/docker_inmanage_sidecar.md#health-and-heartbeat).
 
 ### Config keys (CLI)
 
@@ -596,6 +603,8 @@ Heartbeat config:
 | `INM_NOTIFY_HEARTBEAT_DETAIL_LEVEL_MODE=auto/ERR/WARN/INFO/OK/ALL` | `auto` | Legacy fallback if `INM_NOTIFY_HEARTBEAT_FORMAT_MODE` is unset. |
 | `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=TAG1,TAG2` | empty | Optional include filter. |
 | `INM_NOTIFY_HEARTBEAT_CHECK_EXCLUDE=TAG1,TAG2` | empty | Optional exclude filter. |
+
+To include the application endpoint in a heartbeat, set `INM_HEALTH_HTTP_URL` and include `HTTP` in `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE`, for example `DB,HTTP`. Use a URL reachable from the heartbeat runner.
 
 Hooks (optional):
 
@@ -676,6 +685,8 @@ Legacy key names are auto-migrated once on load and removed; only canonical keys
 | `INM_UPDATE_CHECK_ENABLE` | `true` | Show startup update notice for app + CLI (uses last health check results). |
 | `INM_HEALTH_CHECK_INCLUDE` | empty | Include filter for health checks. |
 | `INM_HEALTH_CHECK_EXCLUDE` | empty | Exclude filter for health checks. |
+| `INM_HEALTH_HTTP_URL` | empty | Optional HTTP or HTTPS endpoint for the `HTTP` check. |
+| `INM_HEALTH_HTTP_TIMEOUT_SECONDS` | `10` | Total HTTP request timeout in seconds. |
 | `INM_GH_API_CREDENTIALS` | empty | GitHub API credentials (`user:pass` or `token:x-oauth`). |
 | `INM_NOTIFY_ENABLE` | `false` | Master notifications switch. |
 | `INM_NOTIFY_TARGETS_LIST` | `email,webhook` | Notification targets. |
@@ -850,9 +861,9 @@ core:
 
   health (info)               Preflight/health check
                               --checks=TAG1,TAG2 --exclude=TAG1,TAG2
-                              --fix-permissions --format=compact|full|failed --notify-test
+                              --fix-permissions --format=compact|full|failed --notify-test --notify-heartbeat
                               --override-enforced-user --no-cli-clear --debug --debuglevel=1|2 --dry-run
-                              (e.g., CLI,SYS,FS,PERM,DB,WEB,PHP,EXT,NET,APP,CRON,SNAPPDF)
+                              (e.g., CLI,SYS,FS,PERM,DB,WEB,PHP,EXT,NET,HTTP,APP,CRON,SNAPPDF)
 
   versions                    Show installed/latest/cached app versions [--show-changelog]
   get app                     Download app release to cache only (use --version=<v> or omit for latest)
@@ -1035,9 +1046,10 @@ core restore:
 ```text
 core health (info):
   inm core health [--checks=TAG1,TAG2] [--exclude=TAG1,TAG2]
-                       [--fix-permissions] [--format=compact|full|failed] [--notify-test]
+                       [--fix-permissions] [--format=compact|full|failed] [--notify-test] [--notify-heartbeat]
                        [--override-enforced-user] [--no-cli-clear] [--debug] [--debuglevel=1|2] [--dry-run]
-  Tags: CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,MAIL,DB,APP,CRON,LOG,SNAPPDF
+  Tags: CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,MAIL,DB,APP,CRON,LOG,SNAPPDF
+  HTTP: Check INM_HEALTH_HTTP_URL (direct 2xx, default timeout 10s).
   
   Docs: https://github.com/DrDBanner/inmanage/blob/main/docs/index.md
 ```
@@ -1275,7 +1287,9 @@ env commands:
 
 ## Install Invoice Ninja
 
-This section is about the app itself (not the CLI).
+Use `inm core install` to deploy an Invoice Ninja release into an application directory that INmanage can write and replace. This applies to servers, VMs, and custom containers where INmanage manages the application files. The provisioned and clean install workflows below assume that you have already [installed the INmanage CLI](#install-cli).
+
+The official `invoiceninja/invoiceninja-debian` and `invoiceninja/invoiceninja-octane` images already contain the release files. For the first startup, configure the app URL, `APP_KEY`, database credentials, initial user credentials, and persistent volumes in the Compose project. With the upstream production configuration, the image runs migrations and sets up the first account on a fresh database. Add INmanage as a separate sidecar for backups, data restores, and heartbeat. [Start the official stack and add INmanage](./tutorials/docker_inmanage_sidecar.md#1-start-the-official-stack)
 
 ### Provisioned install (default)
 
@@ -1470,6 +1484,8 @@ This only works if a previous install was archived.
 ## Update Invoice Ninja
 
 Keep the app current with safe updates and easy rollback.
+
+For the official Debian and Octane Docker images, use Compose for image updates. [Update Invoice Ninja in Docker](./tutorials/docker_inmanage_sidecar.md#update-invoice-ninja)
 
 ```bash
 inm core update
@@ -1669,7 +1685,7 @@ The app host uploads bundles to storage.
 
 ### Docker installations
 
-Follow [Invoice Ninja backups in Docker](./tutorials/docker_inmanage.md#backups-in-docker) for backups from the app container or a sidecar. The Docker guide covers access to the live app files and `.env`, database tools, persistent backup volumes, host cron scheduling, offsite transfer, and restore commands.
+Follow [Invoice Ninja backups in Docker](./tutorials/docker_inmanage_sidecar.md#3-backups-in-docker) for the official Debian and Octane Compose stacks. The guide covers the INmanage sidecar, database and volume access, host scheduling, offsite transfer, and data restore. For INmanage inside the app container, see [backups from a derived image](./tutorials/docker_inmanage_derived.md#3-start-the-derived-image-and-back-up-your-data).
 
 ## Restore Invoice Ninja
 
@@ -1802,29 +1818,9 @@ See the official installation instructions:
 
 ## Containers & VMs onboarding (Invoice Ninja and INmanage)
 
-INmanage brings **safe updates, one‑command backups/restore, rollback, and daily health/heartbeat** to containers and VMs. It keeps operations consistent and auditable while you run Invoice Ninja in containers or VMs.
-The keys are: persistent volumes, correct ownership, and a reliable place to run cron/health checks.
+### Docker
 
-At a glance:
-
-| Environment | Where INmanage runs | Cron/heartbeat |
-| --- | --- | --- |
-| Docker | App container or optional sidecar (your choice). | Host cron or sidecar. |
-| VM/LXC | On the VM/LXC host OS. | Standard cron inside the VM/LXC. |
-
-Both Docker options are supported. Choose a sidecar if you want to keep the app image untouched; otherwise run INmanage in the app container.
-
-### Docker (3 paths)
-
-Use the Docker guide below. It includes the base stack (nginx + DB + redis), HTTPS, and the INmanage install flow.
-
-Pick one path:
-1) **Derived image**: extend the app image with required tools.
-2) **Sidecar**: keep the app image untouched, run INmanage in a helper container.
-3) **Custom image**: full control (advanced).
-
-Copy/paste steps for all three paths:
-[Invoice Ninja Docker setup with INmanage](./tutorials/docker_inmanage.md)
+For the official Debian and Octane images, the sidecar is the starting point for backups, data restores, and heartbeat. The Docker guides also cover adding the CLI to a derived app image and running it in your own PHP runtime. [Choose a Docker setup for Invoice Ninja and INmanage](./tutorials/docker_inmanage.md)
 
 ### VM/LXC (Proxmox)
 
@@ -1862,7 +1858,7 @@ Example (full environment, Debian/Ubuntu) playbook snippets:
 
 - **Debian 12 (Bookworm) VM, full stack**: [Invoice Ninja installation on a Debian 12 VM](./tutorials/install_invoiceninja_debian12_bookworm_vm.md)
 - **Ansible full environment (Debian/Ubuntu)**: [Invoice Ninja installation with Ansible](./tutorials/ansible_full_environment.md)
-- **Docker + INmanage (3 paths)**: [Invoice Ninja Docker setup with INmanage](./tutorials/docker_inmanage.md)
+- **Docker + INmanage**: [Invoice Ninja Docker setup with INmanage](./tutorials/docker_inmanage.md)
 
 ## Licensing
 

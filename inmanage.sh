@@ -343,7 +343,7 @@ require_functions \
     gh_release_list_versions gh_release_download gh_release_fetch_digest \
     compat_compute_sha256 file_read_state \
     notify_bool notify_emit_event notify_send_email notify_send_webhook notify_email_format_html \
-    web_emit_preflight webphp_emit_preflight \
+    web_emit_preflight webphp_emit_preflight http_health_emit_preflight \
     snappdf_emit_preflight \
     preflight_pick_probe_dir preflight_ensure_dir preflight_track_created_dir preflight_cleanup_created_dirs preflight_write_probe_file \
     preflight_require_commands preflight_hydrate_app_url preflight_get_default_groups preflight_print_summary preflight_build_notify_summary \

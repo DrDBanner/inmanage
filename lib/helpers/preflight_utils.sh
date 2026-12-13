@@ -33,6 +33,7 @@ normalize_check_tag() {
         EXT|EXTENSIONS|PHPEXT) echo "EXT" ;;
         WEBPHP|WEBPH) echo "WEBPHP" ;;
         NET|NETWORK|DNS) echo "NET" ;;
+        HTTP) echo "HTTP" ;;
         MAIL|SMTP|EMAIL) echo "MAIL" ;;
         DB|DATABASE|MYSQL|MARIADB) echo "DB" ;;
         APP|APPLICATION) echo "APP" ;;
@@ -133,6 +134,7 @@ format_check_label() {
         ENVAPP) echo "ENV APP" ;;
         CMD) echo "CLI Commands" ;;
         NET) echo "Network" ;;
+        HTTP) echo "HTTP Endpoint" ;;
         MAIL) echo "Mail Route" ;;
         WEB) echo "Web Server" ;;
         PHP) echo "PHP CLI" ;;
@@ -1227,7 +1229,7 @@ preflight_group_stats() {
 # ---------------------------------------------------------------------
 preflight_get_default_groups() {
     local -n out_ref="$1"
-    out_ref=("SYS" "FS" "PERM" "APP" "ENVCLI" "ENVAPP" "CLI" "CMD" "WEB" "PHP" "WEBPHP" "EXT" "NET" "MAIL" "DB" "CRON" "LOG" "SNAPPDF")
+    out_ref=("SYS" "FS" "PERM" "APP" "ENVCLI" "ENVAPP" "CLI" "CMD" "WEB" "PHP" "WEBPHP" "EXT" "NET" "HTTP" "MAIL" "DB" "CRON" "LOG" "SNAPPDF")
 }
 
 # ---------------------------------------------------------------------

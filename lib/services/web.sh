@@ -4,6 +4,32 @@
 [[ -n ${__SERVICE_WEB_LOADED:-} ]] && return
 __SERVICE_WEB_LOADED=1
 
+http_health_emit_preflight() {
+    local add_fn="$1"
+    local url="${INM_HEALTH_HTTP_URL:-}"
+    local timeout="${INM_HEALTH_HTTP_TIMEOUT_SECONDS:-10}"
+    local status
+
+    if [[ "${url,,}" != http://?* && "${url,,}" != https://?* ]]; then
+        "$add_fn" ERR HTTP "Set INM_HEALTH_HTTP_URL to a full HTTP or HTTPS URL"
+    elif [[ ! "$timeout" =~ ^[1-9][0-9]*$ ]]; then
+        "$add_fn" ERR HTTP "INM_HEALTH_HTTP_TIMEOUT_SECONDS must be a positive integer"
+    elif [[ "${DRY_RUN:-false}" == true ]]; then
+        "$add_fn" INFO HTTP "Dry run: HTTP endpoint request skipped"
+    elif ! command -v curl >/dev/null 2>&1; then
+        "$add_fn" ERR HTTP "curl is required for the HTTP endpoint check"
+    elif status="$(curl --disable --silent --globoff --output /dev/null --write-out '%{http_code}' \
+        --max-time "$timeout" --proto '=http,https' -- "$url")"; then
+        if [[ "$status" == 2[0-9][0-9] ]]; then
+            "$add_fn" OK HTTP "Endpoint returned HTTP $status"
+        else
+            "$add_fn" ERR HTTP "Endpoint returned HTTP $status (expected 2xx)"
+        fi
+    else
+        "$add_fn" ERR HTTP "Endpoint request failed (curl exit $?)"
+    fi
+}
+
 # ---------------------------------------------------------------------
 # web_emit_preflight()
 # Emit webserver details for preflight output.

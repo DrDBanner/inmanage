@@ -68,7 +68,7 @@ run_preflight() {
     trap preflight_cleanup_created_dirs RETURN
 
     # Optional check filter (CSV of tags, e.g., CLI,SYS,FS,DB,WEB,PHP,EXT,NET,MAIL,APP,CRON,SNAPPDF,PERM).
-    local preflight_valid_tags="CLI,SYS,FS,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,MAIL,DB,APP,CRON,LOG,SNAPPDF,PERM"
+    local preflight_valid_tags="CLI,SYS,FS,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,MAIL,DB,APP,CRON,LOG,SNAPPDF,PERM"
     local -A allowed_args=(
         [checks]=1
         [check]=1
@@ -87,6 +87,9 @@ run_preflight() {
         [dry_run]=1
         [force]=1
         [override_enforced_user]=1
+        [config]=1
+        [config_root]=1
+        [ninja_location]=1
         [user]=1
         [no_cli_clear]=1
         [fast]=1
@@ -361,6 +364,10 @@ run_preflight() {
 
     if should_run "NET"; then
         preflight_emit_network add_result "$fast" "$skip_github"
+    fi
+
+    if should_run "HTTP" && [[ -n "${INM_HEALTH_HTTP_URL:-}" || -n "${PF_ALLOW[HTTP]:-}" ]]; then
+        http_health_emit_preflight add_result
     fi
 
     if should_run "MAIL"; then
