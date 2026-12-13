@@ -155,7 +155,25 @@ docker compose -f docker-compose.yml -f compose.derived.yml \
 
 Once the message arrives, replace `--checks=DB,HTTP --notify-test` with `--notify-heartbeat` for the scheduled job. A stopped app container cannot run this command. Monitor the published URL from another machine to detect that outage.
 
+### Monitor the queue
+
+The derived image includes the [Artisan queue template](./custom_health_checks.md#monitor-an-artisan-queue). Run this once from the Compose project directory. For Octane use `--user ninja`.
+
+```bash
+docker compose -f docker-compose.yml -f compose.derived.yml \
+  exec -T --user www-data --workdir /ops app sh -ec '
+    mkdir -p .inmanage/hooks/health.d
+    cp -n /opt/inmanage/templates/queue.sh .inmanage/hooks/health.d/queue.sh
+    chmod 750 .inmanage/hooks/health.d/queue.sh
+    inm core health --checks=CUSTOM
+  '
+```
+
+The active copy lives on the host at `inmanage-ops/.inmanage/hooks/health.d/queue.sh` and survives image rebuilds. Adjust the queue and warning threshold there. To include warnings in the scheduled report, set `INM_NOTIFY_HEARTBEAT_CHECK_INCLUDE=DB,HTTP,CUSTOM` and `INM_NOTIFY_HEARTBEAT_LEVEL=WARN` in the host's `inmanage-ops/.inmanage/.env.inmanage`.
+
 ### Update the images
+
+On Octane the custom app image has its own ID. Verify that the app reports the intended release and that both workers and the scheduler use the matching upstream tag.
 
 - **Invoice Ninja updates.** Verify a backup, then set the new release tag in both `TAG` and `INM_BASE_IMAGE`. For Octane, run `docker compose -f docker-compose.yml -f compose.derived.yml pull app-worker app-scheduler` to fetch the matching images. Repeat the build and startup commands above. Check the version in the running app with `docker compose -f docker-compose.yml -f compose.derived.yml exec -T app cat VERSION.txt`.
 - **INmanage updates.** Update the CLI source with `git -C inmanage-image/inmanage-cli pull --ff-only`, then build and start the derived image again. Check `inm self version` inside the newly started app container.

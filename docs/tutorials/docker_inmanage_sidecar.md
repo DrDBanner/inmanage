@@ -326,6 +326,16 @@ docker compose ps
 docker compose exec -T app cat VERSION.txt
 ```
 
+For the official Octane stack, check every container that runs Invoice Ninja.
+
+```bash
+docker compose images app app-worker app-scheduler
+```
+
+Expect the same new image ID for the app, both worker replicas and the scheduler. If they differ, check the selected tag and recreate the affected services. A [derived app image](./docker_inmanage_derived.md#update-the-images) has its own image ID.
+
+The stock worker and scheduler health checks look for running processes. For a functional check after an upgrade, confirm that a queued task finishes in a test instance. The [INmanage queue hook](./custom_health_checks.md#monitor-an-artisan-queue) runs Laravel's [queue monitor](https://laravel.com/docs/12.x/queues#monitoring-your-queues) to check the backlog. A single queue count cannot tell you whether jobs are moving.
+
 Keep the previous image tag and its matching backup for rollback. If migrations changed the data, restore a database and volumes that match the target image version. `inm core update`, `install`, and app-directory rollbacks replace a local application tree. The official images manage that tree and recreate their containers from the image. [Debian image startup](https://github.com/invoiceninja/dockerfiles/blob/debian/debian/scripts/init.sh) · [Octane image startup](https://github.com/invoiceninja/dockerfiles/blob/octane/octane/scripts/init.sh)
 
 ## Update INmanage
