@@ -10,6 +10,7 @@ It removes the repetitive ops load and makes ongoing maintenance something you c
   - [Project layout (INmanage)](#project-layout-inmanage)
   - [Invoice Ninja CLI](#invoice-ninja-cli)
   - [First run (CLI)](#first-run-cli)
+  - [Prompt for a CLI agent](#prompt-for-a-cli-agent)
   - [Global switches (CLI)](#global-switches-cli)
   - [Files and permissions](#files-and-permissions)
   - [Hooks (CLI pre/post)](#hooks-cli-prepost)
@@ -201,6 +202,28 @@ inm
 
 > [!IMPORTANT]
 > On first run, use the user who should read/write the Invoice Ninja files (often the webserver user like `www-data`, `nginx`, `apache`, `httpd`; on shared hosting, your login user like `username`/`web234355`). This prevents permission issues. If you later switch users, set it via `inm env set cli INM_EXEC_USER="<user>"` and then [repair ownership from an administrator account](#files-and-permissions).
+
+## Prompt for a CLI agent
+
+Give an agent with shell access a specific project, task and scope. Replace the three example lines below. The example asks for a diagnosis only.
+
+```text
+Project: /var/www/billing.example.com
+Task: Find out why yesterday's scheduled backup is missing.
+Allowed changes: None. Report findings and recommend the next step.
+
+Use INmanage from the project base directory as the configured application user.
+Confirm the instance and deployment type before acting. Stop if the target is unclear.
+Read inm -h and inm <context> <action> -h for the commands you need.
+Use ./inmanage.sh when running from a checkout without the inm command.
+Prefer targeted checks. For this example, start with inm core health --checks=CRON,LOG.
+Keep passwords, keys and raw environment files out of the report.
+Stay within the allowed changes. Ask before taking any action outside that scope.
+For an approved change, use --dry-run where supported, then verify the actual result.
+Report what you checked, what changed, and any remaining problems.
+```
+
+For a different task, choose the relevant [health checks](#health-checks-inmanage). A dry run may skip the operation entirely. It cannot confirm that a backup or restore succeeded.
 
 ## Global switches (CLI)
 
