@@ -10,7 +10,7 @@ It removes the repetitive ops load and makes ongoing maintenance something you c
   - [Project layout (INmanage)](#project-layout-inmanage)
   - [Invoice Ninja CLI](#invoice-ninja-cli)
   - [First run (CLI)](#first-run-cli)
-  - [Prompt for a CLI agent](#prompt-for-a-cli-agent)
+  - [Prompts for a CLI agent](#prompts-for-a-cli-agent)
   - [Global switches (CLI)](#global-switches-cli)
   - [Files and permissions](#files-and-permissions)
   - [Hooks (CLI pre/post)](#hooks-cli-prepost)
@@ -203,27 +203,45 @@ inm
 > [!IMPORTANT]
 > On first run, use the user who should read/write the Invoice Ninja files (often the webserver user like `www-data`, `nginx`, `apache`, `httpd`; on shared hosting, your login user like `username`/`web234355`). This prevents permission issues. If you later switch users, set it via `inm env set cli INM_EXEC_USER="<user>"` and then [repair ownership from an administrator account](#files-and-permissions).
 
-## Prompt for a CLI agent
+## Prompts for a CLI agent
 
-Give an agent with shell access a specific project, task and scope. Replace the three example lines below. The example asks for a diagnosis only.
+Give your agent shell access to the right machine and replace the example hosts and paths below. The agent can look up the commands with `inm -h`.
 
-```text
-Project: /var/www/billing.example.com
-Task: Find out why yesterday's scheduled backup is missing.
-Allowed changes: None. Report findings and recommend the next step.
+**[Install Invoice Ninja on a prepared server](./tutorials/install_invoiceninja_prepared_server.md)**
 
-Use INmanage from the project base directory as the configured application user.
-Confirm the instance and deployment type before acting. Stop if the target is unclear.
-Read inm -h and inm <context> <action> -h for the commands you need.
-Use ./inmanage.sh when running from a checkout without the inm command.
-Prefer targeted checks. For this example, start with inm core health --checks=CRON,LOG.
-Keep passwords, keys and raw environment files out of the report.
-Stay within the allowed changes. Ask before taking any action outside that scope.
-For an approved change, use --dry-run where supported, then verify the actual result.
-Report what you checked, what changed, and any remaining problems.
-```
+> Install Invoice Ninja natively in `/var/www/billing.example.com` using INmanage. PHP, the web server and MariaDB are already set up. Check the prerequisites, stop if an installation already exists and verify the new site at `https://billing.example.com`.
 
-For a different task, choose the relevant [health checks](#health-checks-inmanage). A dry run may skip the operation entirely. It cannot confirm that a backup or restore succeeded.
+**[Set up a fresh Debian 13 VM](./tutorials/install_invoiceninja_debian13_trixie_vm.md)**
+
+> Follow the INmanage Debian 13 tutorial to set up Nginx, PHP, MariaDB and Invoice Ninja on my fresh VM at `billing.debian13vm.local`. Verify that I can sign in, generate a PDF and create a backup.
+
+**[Check installation health](#health-checks-inmanage)**
+
+> Use INmanage to check the health of my Invoice Ninja installation in /var/www/billing.example.com. Tell me what needs attention, what to fix first and why. Leave the installation unchanged.
+
+**[Set up heartbeat alerts](#heartbeat-notifications-inmanage)**
+
+> Set up INmanage to check /var/www/billing.example.com daily at 06:00 server time. Email `ops@example.com` only for warnings or errors. Send a test email now and verify the schedule.
+
+**[Update Invoice Ninja](#update-invoice-ninja)**
+
+> Use INmanage to update Invoice Ninja in /var/www/billing.example.com to the latest stable release. Check that the app works afterwards and tell me how to roll back.
+
+**[Undo an update](#rollback-cheatsheet-inmanage)**
+
+> The last update broke /var/www/billing.example.com. Use INmanage to identify the previous version and check whether it can run with the current database. Show me what would change and wait for confirmation before rolling back.
+
+**[Write a hook](#hooks-cli-prepost)**
+
+> Write and test an INmanage pre-backup hook for /var/www/billing.example.com. Stop the backup with a clear message if the destination has less than 10 GiB free. Keep my existing hooks intact.
+
+**[Add a custom health check to a deployment pipeline](./tutorials/custom_health_checks.md#write-a-health-hook)**
+
+> Write and test an INmanage health check for our invoice export service. Run it in our deployment pipeline before promoting a release to production. Block the release if `https://export.staging.example.com/ready` is unreachable or its JSON response lacks `"ready": true`.
+
+**[Set up automated offsite backups](#remote-pull)**
+
+> Use INmanage’s [backup_remote_job.sh](../templates/backup_remote_job.sh) to pull completed backups from `backup@billing.example.com:/var/www/billing.example.com/.backup/` to `~/Backups/billing/` on this backup host. Test the transfer and verify the checksums, then schedule it daily after the server backup finishes. Keep older copies here when the server removes them.
 
 ## Global switches (CLI)
 
@@ -1676,11 +1694,13 @@ Run [`backup_remote_job.sh`](../templates/backup_remote_job.sh) on the backup ho
 
 The script uses SCP for files and rsync for directories, with compression and transfer of changed data. Set up passwordless SSH first. The [script header](../templates/backup_remote_job.sh) explains pre/post hooks, bandwidth limits and delete-sync (`RSYNC_OPTS`), detailed rsync output (`RSYNC_LOG_FULL`), and timestamp/duration logging.
 
-**Ensure backups exist**
+For a single download, put the archive and its checksum in `REMOTE_FILES` and leave `REMOTE_PATHS` empty. For a recurring directory pull, the template includes `--delete` in `RSYNC_OPTS`. This removes local copies when they disappear from the source. The example below keeps older copies.
+
+###### Ensure backups exist
 
 Run `inm core backup` so bundles exist in `.backup/` (or let your cron job create them).
 
-**Download the script**
+###### Download the script
 
 On your **backup host** (local machine, NAS, appliance, or any server), download:
 
@@ -1689,7 +1709,7 @@ curl -fsSL https://raw.githubusercontent.com/DrDBanner/inmanage/main/templates/b
 chmod +x backup_remote_job.sh
 ```
 
-**Configure the script**
+###### Configure the script
 
 Edit the file itself and set the config section like this:
 
@@ -1698,12 +1718,13 @@ REMOTE_USER="YourSSH-Username"              # SSH login on the app host
 REMOTE_HOST="billing.invoiceninja.local"    # App host (source)
 LOCAL_BASE="$HOME/Remote-Backups/Job_Name"  # Destination on backup host
 SSH_KEY="$HOME/.ssh/inmanage_backup"        # Optional: non-default key
+RSYNC_OPTS="-avz --bwlimit=5000"           # Keep older copies on the backup host
 REMOTE_PATHS=(                              # Pull these paths from the app host
   "/var/www/billing.invoiceninja.local/.backup/"
 )
 ```
 
-**Run once**
+###### Run once
 
 Verify it works:
 
@@ -1711,7 +1732,7 @@ Verify it works:
 ./backup_remote_job.sh
 ```
 
-**Schedule it**
+###### Schedule it
 
 After the manual run succeeds, adjust the paths and add this to the backup host’s crontab. Choose a time after local backup completion:
 
@@ -1905,6 +1926,7 @@ Example (full environment, Debian/Ubuntu) playbook snippets:
 ## Recipes & Tutorials (Environments)
 
 - [Custom health checks and the Artisan queue template](./tutorials/custom_health_checks.md)
+- [Standard Invoice Ninja Installation in 5 Minutes](./tutorials/install_invoiceninja_prepared_server.md) (project mode on a prepared server)
 - **Debian 13 (Trixie) VM, full stack**: [Invoice Ninja installation on a Debian 13 VM](./tutorials/install_invoiceninja_debian13_trixie_vm.md)
 - **Windows**: [Prepare Debian on WSL 2](./tutorials/debian_wsl.md)
 - **Debian 12 (Bookworm) VM, full stack**: [Invoice Ninja installation on a Debian 12 VM](./tutorials/install_invoiceninja_debian12_bookworm_vm.md)

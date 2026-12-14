@@ -71,7 +71,7 @@ inm core versions
 
 ## LLM-Friendly CLI
 
-An agent with shell access can use the installed CLI directly. Start with the [copyable agent prompt](docs/index.md#prompt-for-a-cli-agent) to specify the project, task and permitted changes. The agent can discover commands and options without a separate MCP server.
+An agent with shell access can use the installed CLI directly. The [example prompts](docs/index.md#prompts-for-a-cli-agent) cover installation, updates, rollback, monitoring, deployment pipelines and offsite backups. The agent can discover commands and options without a separate MCP server.
 
 ```bash
 inm -h
