@@ -140,7 +140,8 @@ RSYNC_LOG_FULL=false           # true = include full rsync output in logs
 
 # Build SSH options (port + key if specified)
 # Build SSH options array (port + key if specified)
-SSH_OPTS=(-p "${SSH_PORT}")
+# Both ssh and scp accept Port via -o. Their short port flags differ.
+SSH_OPTS=(-o "Port=${SSH_PORT}")
 
 # If SSH_KEY is set, add it to the SSH options
 [[ -n "${SSH_KEY}" ]] && SSH_OPTS+=(-i "${SSH_KEY}")
@@ -193,7 +194,9 @@ run_remote_hook() {
 # Checks if remote file/directory exists
 remote_exists() {
   local path="$1"
-  ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${REMOTE_HOST}" -- bash -lc 'test -e "$1"' _ "$path"
+  # Pass the path as data, independent of the remote login shell's quoting.
+  printf '%s\n' "$path" | ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${REMOTE_HOST}" \
+    'IFS= read -r path && test -e "$path"'
 }
 
 # Run Pre-Hook (optional) ---
