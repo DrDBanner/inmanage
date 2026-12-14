@@ -98,6 +98,9 @@ Open a new terminal on the workstation. Check that the name resolves to your VM 
 
 ```bash
 ping billing.debian13vm.local
+```
+
+```bash
 ssh alex@billing.debian13vm.local
 ```
 
@@ -111,11 +114,21 @@ Use `billing.debian13vm.local` throughout for a private VM. For a public server,
 
 Run the remaining shell commands on Debian. If you interrupt the guide, reconnect over SSH before continuing.
 
-To let the VM resolve its own test URL, add `127.0.0.1 billing.debian13vm.local` to the VM’s `/etc/hosts` once sudo is available. This is separate from the workstation entry in section 4.
-
 ### 5.1. Sudo installation and activation
 
-Run `sudo -v`. If it succeeds, continue to the package installation below. If sudo is missing or your user lacks permission, run `su -` at the VM console and enter the root password. In the root shell, replace `alex` with your regular username.
+Check whether your regular account can use sudo.
+
+```bash
+sudo -v
+```
+
+If this succeeds, skip to **Install the packages**. Otherwise, open a root shell at the VM console and enter the root password.
+
+```bash
+su -
+```
+
+In the root shell, replace `alex` with your regular username.
 
 ```bash
 apt update
@@ -126,16 +139,25 @@ exit
 
 Sign out and reconnect so the new group membership takes effect. If APT asks for installation media, check `/etc/apt/sources.list` and `/etc/apt/sources.list.d/` for a `cdrom:` source. Disable that entry and verify that a Debian network mirror is enabled before repeating `apt update`.
 
+**Install the packages** as your regular user after reconnecting.
+
 ```bash
 sudo apt update
 sudo apt install ca-certificates curl openssl nano less cron
-sudo nano /etc/hosts
 sudo systemctl enable --now cron
+```
+
+**Resolve the test URL inside the VM.** The workstation entry from section 4 only applies to your workstation. On this private VM, map the same name to the loopback address. If you already have a different entry for this name, correct it with `sudo nano /etc/hosts`.
+
+```bash
+grep -Fqw billing.debian13vm.local /etc/hosts ||
+  echo '127.0.0.1 billing.debian13vm.local' | sudo tee -a /etc/hosts
+getent ahostsv4 billing.debian13vm.local
 ```
 
 ## 6. Webserver
 
-Create the base directory. INmanage will create the application directory during installation.
+Section 6.2 creates the base directory. INmanage adds the application directory during installation.
 
 ```text
 /var/www/billing.debian13vm.local/
@@ -189,6 +211,7 @@ server {
     location = /index.php {
         include snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_read_timeout 330s;
     }
     location ~ \.php$ { return 404; }
     location ~ /\. { deny all; }
@@ -204,30 +227,77 @@ If Nginx fails to start, use `sudo ss -ltnp` to check which process owns ports 8
 
 #### 6.3.1. PHP 8.4
 
-Nginx serves the public files and sends PHP requests to PHP-FPM. MariaDB stores your records. Cron runs scheduled tasks. Debian 13 includes [PHP 8.4](https://packages.debian.org/trixie/php8.4-fpm) in its own repositories.
+**Install PHP and its extensions.** Debian 13 provides [PHP 8.4](https://packages.debian.org/trixie/php8.4-fpm) directly. Nginx sends web requests to PHP-FPM. INmanage and cron use PHP CLI.
 
 ```bash
-sudo apt install php8.4-cli php8.4-fpm php8.4-mysql \
+sudo apt install php8.4-cli php8.4-fpm php8.4-opcache php8.4-mysql \
   php8.4-xml php8.4-mbstring php8.4-bcmath php8.4-curl php8.4-zip php8.4-gd \
   php8.4-intl php8.4-soap php8.4-gmp php-imagick
 ```
 
-PHP-FPM handles browser requests. INmanage and cron use PHP CLI. Set the same limits for the CLI and the web application. Change the timezone to match your location.
+**Set shared limits.** Run the following blocks in Bash. They replace only the two `99-invoiceninja.ini` files and leave Debian's `php.ini` files intact. These settings apply to all PHP 8.4 sites on this VM. Adjust the timezone before pasting.
 
 ```bash
 sudo tee /etc/php/8.4/{cli,fpm}/conf.d/99-invoiceninja.ini >/dev/null <<'EOF'
+date.timezone=Europe/Berlin
 memory_limit=1024M
+realpath_cache_size=4096K
+realpath_cache_ttl=600
 max_input_vars=10000
+max_input_time=300
 upload_max_filesize=128M
 post_max_size=144M
+log_errors=On
+display_startup_errors=Off
+EOF
+```
+
+The 144 MB request limit matches Nginx and leaves room for form fields alongside a 128 MB file. If you raise the upload limit, increase both `post_max_size` and `client_max_body_size` too. The memory limit applies per script. Allow for concurrent requests, MariaDB and Chromium when sizing the VM.
+
+**Configure web requests and OPcache.** Start with 256 MB of shared bytecode cache on a small VM. The file limit leaves room for Invoice Ninja and its dependencies. [Timestamp checks](https://www.php.net/manual/en/opcache.configuration.php#ini.opcache.validate-timestamps) let PHP pick up changed scripts after updates. The Nginx read timeout in section 6.2 allows for long imports.
+
+```bash
+sudo tee -a /etc/php/8.4/fpm/conf.d/99-invoiceninja.ini >/dev/null <<'EOF'
 max_execution_time=300
-date.timezone=Europe/Berlin
+cgi.fix_pathinfo=0
+display_errors=Off
+opcache.enable=1
+opcache.memory_consumption=256
+opcache.interned_strings_buffer=32
+opcache.max_accelerated_files=50000
+opcache.save_comments=1
+opcache.validate_timestamps=1
+opcache.revalidate_freq=0
+EOF
+```
+
+**Configure command-line jobs.** Let long Artisan commands finish without a PHP execution deadline. Short-lived CLI processes do not share the FPM cache.
+
+```bash
+sudo tee -a /etc/php/8.4/cli/conf.d/99-invoiceninja.ini >/dev/null <<'EOF'
+max_execution_time=0
+opcache.enable_cli=0
 EOF
 sudo chmod 0644 /etc/php/8.4/{cli,fpm}/conf.d/99-invoiceninja.ini
-sudo php-fpm8.4 -t
-sudo systemctl enable --now nginx php8.4-fpm
-sudo systemctl restart php8.4-fpm
 ```
+
+**Check and activate the configuration.** If you need to repeat the setup, start at **Set shared limits** to avoid appending duplicate entries.
+
+```bash
+sudo nginx -t && sudo php-fpm8.4 -t &&
+  sudo systemctl enable --now nginx php8.4-fpm &&
+  sudo systemctl restart php8.4-fpm
+```
+
+Check the values loaded by each PHP runtime. The last command should list the socket configured in Nginx.
+
+```bash
+php8.4 -i | grep -E '^(memory_limit|max_execution_time|opcache.enable_cli) =>'
+sudo php-fpm8.4 -i | grep -E '^(memory_limit|max_execution_time|opcache.enable|opcache.memory_consumption|opcache.validate_timestamps|opcache.revalidate_freq) =>'
+ls -l /run/php/php8.4-fpm.sock
+```
+
+Expect `1024M` for both memory limits. CLI should show `0` for execution time and `Off` for CLI caching. FPM should show `300` for execution time, OPcache `On`, cache size `256`, timestamp validation `On` and revalidation frequency `0`.
 
 ## 7. Database
 
@@ -297,6 +367,12 @@ Answer `yes` when asked to create a configuration. Accept the default paths and 
   <img src="https://github.com/user-attachments/assets/777f1217-1d7d-4c65-bb85-db6d36b57644" alt="Install CLI Config" width="100%">
 </a>
 
+If you reconnect later, return to the project as the application user with this command.
+
+```bash
+sudo -u www-data -H bash -c 'cd /var/www/billing.debian13vm.local && exec bash'
+```
+
 ### 9.2. Provisioned install (single file)
 
 One file supplies the app settings and optional heartbeat settings. INmanage transfers the `INM_*` settings to the CLI configuration and creates the application's `invoiceninja/.env` with the remaining settings. [Provisioned installation](../index.md#provisioned-install-default)
@@ -344,7 +420,18 @@ INM_NOTIFY_HEARTBEAT_TIME=06:00
 INM_NOTIFY_HEARTBEAT_LEVEL=WARN
 ```
 
-If you are skipping email, set `INM_NOTIFY_ENABLE=false` and `INM_NOTIFY_HEARTBEAT_ENABLE=false` instead. Save the file and close the editor. To make corrections before deployment, reopen it with `nano .inmanage/.env.provision`.
+If you are skipping email, use these settings in the same file instead.
+
+```dotenv
+INM_NOTIFY_ENABLE=false
+INM_NOTIFY_HEARTBEAT_ENABLE=false
+```
+
+Save with Ctrl+O, Enter and Ctrl+X. Check the non-secret settings before proceeding. If a value is wrong, reopen the file with `nano .inmanage/.env.provision`.
+
+```bash
+grep -E '^(APP_URL|DB_HOST|DB_DATABASE|DB_USERNAME|QUEUE_CONNECTION|PDF_GENERATOR|SNAPPDF_CHROMIUM_PATH|INM_NOTIFY_ENABLE|INM_NOTIFY_HEARTBEAT_ENABLE)=' .inmanage/.env.provision
+```
 
 Use the following command only for the fresh application directory and empty database you just prepared. The `--force` flag skips the installer's destructive-operation prompt.
 
@@ -370,13 +457,15 @@ ls -lh .backup/
 
 On a fresh installation, INmanage may skip `public/uploads` because the directory does not exist yet. If you have already uploaded files, check where the app stores them and confirm that the backup includes them.
 
-Use the archive name printed by INmanage in place of `your-bundle.tar.gz`. Run the checksum check from inside the backup directory.
+On this fresh installation, verify the newest bundle. Check the printed filename against the backup summary.
 
 ```bash
-cd .backup
-sha256sum -c your-bundle.tar.gz.sha256
-tar -tzf your-bundle.tar.gz | less
-cd ..
+(
+  cd .backup || exit 1
+  bundle=$(ls -t InvoiceNinja_*.tar.gz | head -n 1)
+  echo "$bundle"
+  sha256sum -c "$bundle.sha256" && tar -tzf "$bundle" | less
+)
 ```
 
 Expect `OK` from the checksum check. Look for `db.sql`, the application `.env` and storage files. Press Q to leave the listing. [Copy backups offsite](../index.md#offsite-backups) and [configure heartbeat delivery](../index.md#heartbeat-notifications-inmanage) once your mail or webhook settings are ready.
@@ -393,7 +482,18 @@ Look for `artisan schedule:run` every minute and `core backup` daily in the cron
 
 If you configured email, check the recipient's inbox for the setup message. To repeat the delivery test, run `inm core health --notify-test`. For a wider check, run `inm core health --format=failed` to focus on warnings and errors. [Heartbeat settings](../index.md#heartbeat-notifications-inmanage)
 
-Type `exit` to return to your administrator account.
+Return to your regular account.
+
+```bash
+exit
+```
+
+From the VM, check the HTTPS response using the certificate from section 6.1. Expect HTTP 200 or a redirect to the login page.
+
+```bash
+curl --cacert /etc/ssl/certs/billing.debian13vm.local.crt \
+  -sS -o /dev/null -w 'HTTP %{http_code}\n' https://billing.debian13vm.local/
+```
 
 ## 10. Login to your Invoice Ninja installation
 
@@ -404,4 +504,12 @@ Open [the login page](https://billing.debian13vm.local) on your workstation. The
 
 Change the default password immediately. Create a sample invoice and verify that it renders correctly as a PDF.
 
-If you see a 502 response, check `systemctl status php8.4-fpm` and the socket path in the Nginx configuration. From your administrator account, inspect `sudo tail /var/log/nginx/billing.debian13vm.local.error.log`. If login works but PDF generation fails, verify the browser path in `invoiceninja/.env` and rerun the SnapPDF check.
+For a 502 response, run these diagnostics from your regular account. Compare the socket path with `fastcgi_pass` in section 6.2.
+
+```bash
+sudo systemctl status php8.4-fpm --no-pager
+ls -l /run/php/
+sudo tail -n 30 /var/log/nginx/billing.debian13vm.local.error.log
+```
+
+If login works but PDF generation fails, verify the browser path in `invoiceninja/.env` and rerun the SnapPDF check.
