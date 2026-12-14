@@ -198,6 +198,9 @@ run_preflight() {
     if [ "$fix_permissions" = true ] && [ -z "$checks_filter" ]; then
         checks_filter="APP,PERM"
     fi
+    if [[ "${DRY_RUN:-false}" == true ]]; then
+        fix_permissions=false
+    fi
     declare -gA PF_ALLOW=()
     # shellcheck disable=SC2034
     declare -gA PF_DENY=()
@@ -298,15 +301,16 @@ run_preflight() {
         if [ -n "${INM_INSTALLATION_PATH:-}" ] && [ -d "${INM_INSTALLATION_PATH%/}" ]; then
             local app_dir="${INM_INSTALLATION_PATH%/}"
             app_emit_preflight add_result "$app_dir" "$app_cfg_hint" "$fast" "$skip_github" "$update_due"
-            if [ -n "$enforced_user" ]; then
-                fs_emit_permissions_preflight add_result "$enforced_user" "$fix_permissions" "$app_dir"
-            fi
         else
             add_result WARN "APP" "App directory missing or unset: ${INM_INSTALLATION_PATH:-<unset>}"
             if [ -n "$app_cfg_hint" ]; then
                 add_result WARN "APP" "Config found (${app_cfg_hint}) but app directory is missing. Fix: move app to ${INM_INSTALLATION_PATH%/} or run 'inm core install --provision'. Help: 'inm core install --help' or docs."
             fi
         fi
+    fi
+
+    if should_run PERM && [[ -n "$enforced_user" && -d "${INM_INSTALLATION_PATH:-}" ]]; then
+        fs_emit_permissions_preflight add_result "$enforced_user" "$fix_permissions" "${INM_INSTALLATION_PATH%/}"
     fi
 
     if should_run "PHP" || should_run "EXT" || should_run "WEBPHP"; then

@@ -220,6 +220,7 @@ run_update() {
 
     do_snappdf || log warn "[UPD] Snappdf setup failed"
     cleanup || log warn "[UPD] Cache cleanup failed"
+    fs_repair_runtime_ownership "$install_path" || return 1
     log ok "[UPD] Update completed successfully!"
     if [ -n "$rollback_dir" ]; then
         app_log_rollback_hint "UPD" "update" "$rollback_dir"

@@ -41,6 +41,44 @@ enforce_ownership() {
     done
 }
 
+# Artisan and SnapPDF can create root-owned files after deployment. Only walk
+# writable runtime trees, even when their top-level ownership already matches.
+fs_repair_runtime_ownership() {
+    local app="${1%/}" user="${INM_EXEC_USER:-${ENFORCED_USER:-}}"
+    local group="${INM_EXEC_GROUP:-${ENFORCED_GROUP:-}}" base cache path failed=false
+    [[ "$EUID" == 0 && "${DRY_RUN:-false}" != true && -n "$user" ]] || return 0
+    [[ -n "$app" && -d "$app" && ! -L "$app" ]] || return 0
+    app="$(realpath "$app")" || return 1
+    [[ "$app" != / ]] || return 1
+    if [[ -z "$group" ]]; then
+        group="$(id -gn "$user")" || return 1
+    fi
+
+    local -a paths=("$app/storage")
+    [[ -L "$app/bootstrap" ]] || paths+=("$app/bootstrap/cache")
+    if [[ -n "${INM_PATH_BASE_DIR:-}" && -n "${INM_CACHE_LOCAL_DIR:-}" ]]; then
+        base="$(realpath "$INM_PATH_BASE_DIR")" || return 1
+        cache="$(expand_path_vars "$INM_CACHE_LOCAL_DIR")" || return 1
+        [[ "$cache" == /* ]] || cache="$base/$cache"
+        if [[ "$base" != / && -d "$cache" && ! -L "${cache%/}" ]]; then
+            cache="$(realpath "$cache")" || return 1
+            if [[ "$cache" == "$base/"* && "$app/" != "$cache/"* ]]; then
+                paths+=("$cache")
+            fi
+        fi
+    fi
+
+    for path in "${paths[@]}"; do
+        [[ -d "$path" && ! -L "$path" ]] || continue
+        if ! find "$path" -xdev \( -type d -o \( -type f -links 1 \) \) \
+            \( ! -user "$user" -o ! -group "$group" \) -exec chown -h "$user:$group" {} +; then
+            log warn "[PERM] Could not repair ownership under $path"
+            failed=true
+        fi
+    done
+    [[ "$failed" == false ]]
+}
+
 # ---------------------------------------------------------------------
 # fs_prompt_fix_owner()
 # Prompt to fix ownership when files/dirs are owned by root.
@@ -349,16 +387,22 @@ fs_check_owner_and_fix() {
     local report_fn="$4"
     local tag="$5"
     [ -z "$path" ] && return 0
-    [ ! -e "$path" ] && return 0
+    [[ ! -e "$path" || -L "$path" ]] && return 0
     local owner
     owner="$(_fs_get_owner "$path")"
     if [ -n "$owner" ] && [ -n "$expected_owner" ] && [ "$owner" != "$expected_owner" ]; then
         if [ "$fix_permissions" = true ]; then
             if [ "$EUID" -eq 0 ]; then
                 fs_emit_result "$report_fn" WARN "$tag" "Fixing ownership for $path (was $owner -> $expected_owner)"
-                enforce_ownership "$path"
+                if [[ -n "${INM_PATH_BASE_DIR:-}" && "$path" == "${INM_PATH_BASE_DIR%/}" ]]; then
+                    if [[ "$(realpath "$path")" == / ]] || ! chown -h "$expected_owner" "$path"; then
+                        fs_emit_result "$report_fn" ERR "$tag" "Cannot change owner of $path"
+                    fi
+                else
+                    enforce_ownership "$path"
+                fi
             else
-                fs_emit_result "$report_fn" WARN "$tag" "Ownership mismatch at $path (owner=$owner, expected=$expected_owner). Run: sudo chown -R ${expected_owner} \"$path\""
+                fs_emit_result "$report_fn" WARN "$tag" "Ownership mismatch at $path (owner=$owner, expected=$expected_owner). Run: sudo chown ${expected_owner} \"$path\""
             fi
         else
             fs_emit_result "$report_fn" WARN "$tag" "Ownership mismatch at $path (owner=$owner, expected=$expected_owner). Use --fix-permissions to repair."
@@ -483,6 +527,13 @@ fs_emit_permissions_preflight() {
     if [[ -z "$backup_dir_mode" ]]; then
         backup_dir_mode="$dir_mode"
     fi
+    if [[ "$fix_permissions" == true && "$EUID" == 0 && -n "$app_dir" ]]; then
+        if fs_repair_runtime_ownership "$app_dir"; then
+            perm_emit OK "Checked runtime ownership for $expected_owner"
+        else
+            perm_emit ERR "Failed to repair runtime ownership for $expected_owner"
+        fi
+    fi
     local perm_paths=()
     local cli_env_path=""
     local backup_dir_path=""
@@ -516,6 +567,7 @@ fs_emit_permissions_preflight() {
     if [ -n "$app_dir" ]; then
         perm_paths+=("$app_dir")
         perm_paths+=("${app_dir%/}/storage")
+        [[ -L "${app_dir%/}/bootstrap" ]] || perm_paths+=("${app_dir%/}/bootstrap/cache")
         perm_paths+=("${app_dir%/}/public")
     fi
 
@@ -528,7 +580,7 @@ fs_emit_permissions_preflight() {
         fs_check_dir_mode "${app_dir%/}" "$dir_mode" "$fix_permissions" "$add_fn" "PERM"
         fs_check_dir_mode "${app_dir%/}/storage" "$dir_mode" "$fix_permissions" "$add_fn" "PERM"
         fs_check_dir_mode "${app_dir%/}/public" "$dir_mode" "$fix_permissions" "$add_fn" "PERM"
-        fs_check_dir_mode "${app_dir%/}/bootstrap/cache" "$dir_mode" "$fix_permissions" "$add_fn" "PERM"
+        [[ -L "${app_dir%/}/bootstrap" ]] || fs_check_dir_mode "${app_dir%/}/bootstrap/cache" "$dir_mode" "$fix_permissions" "$add_fn" "PERM"
 
         local file_mode_applied=false
         if [ -f "${app_dir%/}/public/index.php" ]; then

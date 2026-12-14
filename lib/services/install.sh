@@ -459,6 +459,7 @@ run_installation() {
         run_artisan cache:clear >/dev/null 2>&1 || log warn "[TAR] artisan cache:clear failed"
     fi
 
+    fs_repair_runtime_ownership "$install_path" || return 1
     cd "$INM_PATH_BASE_DIR" || return 1
     return 0
 }

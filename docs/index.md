@@ -200,7 +200,7 @@ inm
 ```
 
 > [!IMPORTANT]
-> On first run, use the user who should read/write the Invoice Ninja files (often the webserver user like `www-data`, `nginx`, `apache`, `httpd`; on shared hosting, your login user like `username`/`web234355`). This prevents permission issues. If you later switch users, set it via `inm env set cli INM_EXEC_USER="<user>"` and then run `sudo inm core health --fix-permissions --override-enforced-user`.
+> On first run, use the user who should read/write the Invoice Ninja files (often the webserver user like `www-data`, `nginx`, `apache`, `httpd`; on shared hosting, your login user like `username`/`web234355`). This prevents permission issues. If you later switch users, set it via `inm env set cli INM_EXEC_USER="<user>"` and then [repair ownership from an administrator account](#files-and-permissions).
 
 ## Global switches (CLI)
 
@@ -223,9 +223,20 @@ These flags apply to most commands.
 
 ## Files and permissions
 
-INmanage uses the enforced user and the modes below when you run `--fix-permissions`.
+Run the commands from the project base directory. Check your current account with `whoami`. The intended file owner is the application's `INM_EXEC_USER` in `.inmanage/.env.inmanage`. On shared hosting this may be your login account.
 
-Permissions defaults (CLI config, used by `--fix-permissions`):
+| Current account | Task | Command |
+| --- | --- | --- |
+| Application user | Check permissions | `inm core health --checks=PERM` |
+| Application user | Apply modes to files you own | `inm core health --checks=PERM --fix-permissions` |
+| Administrator with sudo | Repair ownership and modes | `sudo inm core health --checks=PERM --fix-permissions --override-enforced-user` |
+| Already root | Repair ownership and modes | `inm core health --checks=PERM --fix-permissions --override-enforced-user` |
+
+`sudo` starts the command as root. INmanage normally switches to `INM_EXEC_USER`. The override skips that switch for one run and grants no additional privileges. If you have no root access, ask your administrator to correct files owned by another user.
+
+A regular check inspects the configured paths. With root privileges, `--fix-permissions` also repairs ownership recursively in `storage/`, `bootstrap/cache/` and the local cache inside the project. Installations, updates and application restores that run as root perform this step automatically.
+
+### Permission settings
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -239,17 +250,11 @@ Permissions defaults (CLI config, used by `--fix-permissions`):
 
 Default `INM_PERM_DIR_MODE` is security‑first (no group write). If you need shared writes, set it to `2770` (or `750` for single‑user setups). For special cases (e.g., different backup volume permissions), set `INM_BACKUP_DIR_PERM_MODE`.
 
-Quick set via CLI (run):
+For example, if the application runs as `www-data`, you can set the owner and directory mode as follows. Apply the settings using the command for your account above.
 
 ```bash
 inm env set cli INM_EXEC_USER="www-data"
 inm env set cli INM_PERM_DIR_MODE="2750"
-```
-
-Apply permission changes:
-
-```bash
-sudo inm core health --fix-permissions
 ```
 
 ## Hooks (CLI pre/post)
@@ -464,7 +469,7 @@ inm core health --exclude=FS,CRON
 ```
 
 > [!TIP]
-> If you run `--fix-permissions` as root, add `--override-enforced-user` to avoid switching to the enforced user.
+> To repair ownership, choose the [command for your account](#files-and-permissions).
 
 `--format=compact` also affects notification summaries (email + webhook): sections with no WARN/ERR collapse to a single OK line.
 
@@ -831,8 +836,7 @@ Short answers to common questions.
 Common fixes when you're in a hurry.
 
 - **Config missing**: run install/update from the base directory to create `.inmanage/.env.inmanage` when prompted.
-- **Permission errors**: ensure the enforced user matches your web server user, or use `--override-enforced-user` for a run.
-- **Fix permissions as root**: `sudo inm core health --fix-permissions --override-enforced-user` (useful if files were created by root, e.g., `history.log`).
+- **Permission errors** — Check that `INM_EXEC_USER` matches the application owner, then follow [Files and permissions](#files-and-permissions).
 - **Git safe.directory warning**: add the path for the user running `inm` (system install usually uses `/usr/local/share/inmanage`). Example: `sudo git config --system --add safe.directory /usr/local/share/inmanage` or `git config --global --add safe.directory /usr/local/share/inmanage`
 
 ## CLI help (SSOT, INmanage)
@@ -1063,6 +1067,7 @@ core health (info):
                        [--fix-permissions] [--format=compact|full|failed] [--notify-test] [--notify-heartbeat]
                        [--override-enforced-user] [--no-cli-clear] [--debug] [--debuglevel=1|2] [--dry-run]
   Tags: CLI,SYS,FS,PERM,ENVCLI,ENVAPP,CMD,WEB,PHP,EXT,WEBPHP,NET,HTTP,CUSTOM,MAIL,DB,APP,CRON,LOG,SNAPPDF
+  PERM: Use --fix-permissions as root to repair ownership inside storage and cache directories.
   CUSTOM runs all enabled local hooks. CUSTOM:name selects name.sh (case-sensitive).
   Example: inm core health --checks=DB,CUSTOM:queue
   Use --exclude=CUSTOM:name to skip one hook or --exclude=CUSTOM to skip all.

@@ -79,7 +79,7 @@ inm core health --check=APP,CLI
 inm core health --checks=CUSTOM --dry-run
 inm core health --checks=DB,CUSTOM:queue
 inm core health --checks=CUSTOM --exclude=CUSTOM:export
-inm core health --fix-permissions --override-enforced-user
+inm core health --checks=PERM
 inm core health --notify-test
 ```
 
@@ -137,5 +137,8 @@ inm self uninstall
 
 ```bash
 inm core health --debug
-inm core health --fix-permissions --override-enforced-user
+# As the application user, apply modes to files you own
+inm core health --checks=PERM --fix-permissions
+# As an administrator, repair ownership too. Omit sudo in a root shell.
+sudo inm core health --checks=PERM --fix-permissions --override-enforced-user
 ```

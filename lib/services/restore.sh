@@ -395,6 +395,7 @@ run_restore() {
         fi
         if [[ "$simulate" != true ]]; then
             enforce_ownership "$target"
+            fs_repair_runtime_ownership "$target" || return 1
             enforce_permissions 750 "$target"
         else
             log info "[DRY-RUN] Would enforce ownership and permissions (750) on $target"
