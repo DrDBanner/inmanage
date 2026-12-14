@@ -311,22 +311,17 @@ systemctl is-active nginx php8.4-fpm mariadb cron
 
 Expect four lines reading `active`. If one fails, inspect it with `sudo systemctl status` followed by its service name.
 
-Generate a password and save it in your password manager. Replace `REPLACE_WITH_PASSWORD` below and in the provision file with that same value. The local administrator uses MariaDB socket authentication. Invoice Ninja gets its own account for the `ninja` database.
+Check that MariaDB accepts local administrator access through the Unix socket. Expect `root@localhost`.
+
+```bash
+sudo mariadb -Nse 'SELECT CURRENT_USER()'
+```
+
+INmanage will create the database and application user in section 9.2. Generate a password for the new `ninja` user and save it in your password manager. Leave MariaDB's root login unchanged.
 
 ```bash
 openssl rand -hex 24
 ```
-
-```bash
-sudo mariadb <<'SQL'
-CREATE DATABASE ninja CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'ninja'@'localhost' IDENTIFIED BY 'REPLACE_WITH_PASSWORD';
-GRANT ALL PRIVILEGES ON ninja.* TO 'ninja'@'localhost';
-SQL
-mariadb -u ninja -p ninja -e 'SELECT DATABASE();'
-```
-
-Enter the generated password. Continue when the query returns `ninja`.
 
 ## 8. Additional software
 
@@ -345,44 +340,31 @@ sudo -u www-data -H /usr/bin/chromium --version
 
 ### 9.1. Install INmanage CLI
 
-Install the CLI system-wide. Open a shell as `www-data` so the application owner can work inside the private base directory.
+Install the CLI system-wide. From your regular account, run the initial configuration as `www-data` inside the project directory.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DrDBanner/inmanage/main/install_inmanage.sh | sudo bash -s -- --mode system
 inm -h
-sudo -u www-data -H bash
+sudo -u www-data -H bash -c 'cd /var/www/billing.debian13vm.local && exec inm'
 ```
 
-Run the next block in the new shell. Check that `whoami` prints `www-data`. Keep using this shell through section 9.4.
-
-```bash
-whoami
-cd /var/www/billing.debian13vm.local
-inm
-```
-
-Answer `yes` when asked to create a configuration. Accept the default paths and set `INM_DB_FORCE_READ_PW_ENABLE=Y` so unattended backups can read the app's database password. INmanage stores these settings in `.inmanage/.env.inmanage`.
+Answer `yes` when asked to create a configuration. Accept the default paths and answer `Y` at **FORCE_READ_DB_PW** (`INM_DB_FORCE_READ_PW_ENABLE`) so unattended backups can read the app's database password. INmanage stores these settings in `.inmanage/.env.inmanage`.
 
 <a href="https://github.com/user-attachments/assets/342ca8a9-4ab5-4d16-ba56-43acd9c5f6ec" target="_blank">
   <img src="https://github.com/user-attachments/assets/777f1217-1d7d-4c65-bb85-db6d36b57644" alt="Install CLI Config" width="100%">
 </a>
 
-If you reconnect later, return to the project as the application user with this command.
-
-```bash
-sudo -u www-data -H bash -c 'cd /var/www/billing.debian13vm.local && exec bash'
-```
-
 ### 9.2. Provisioned install (single file)
 
-One file supplies the app settings and optional heartbeat settings. INmanage transfers the `INM_*` settings to the CLI configuration and creates the application's `invoiceninja/.env` with the remaining settings. [Provisioned installation](../index.md#provisioned-install-default)
+Run this once on a fresh VM with an unused database name and username. The `--force` flag allows the installer to replace an existing installation. For this step, `sudo` and `--override-enforced-user` let INmanage connect to MariaDB as local `root` through the Unix socket. The application runs as `www-data` and uses its own database account.
 
 ```bash
-inm spawn provision-file
-nano .inmanage/.env.provision
+sudo bash -c 'cd /var/www/billing.debian13vm.local && exec inm core install --force --override-enforced-user --cron-mode=system'
 ```
 
-Update the existing entries. Leave `APP_KEY` for the installer to generate. Configure your SMTP settings before sending invoices.
+1. Choose **provisioned** and confirm that INmanage should create `.inmanage/.env.provision`. It opens the new file in nano. If the file already exists, review it before starting the installer.
+2. Update the entries below and add any missing keys. Replace `REPLACE_WITH_PASSWORD` with the password from section 7. Leave `APP_KEY` empty so INmanage can generate it.
+3. Choose the email settings below before saving. Installation continues as soon as you close the editor.
 
 ```dotenv
 APP_URL=https://billing.debian13vm.local
@@ -391,11 +373,15 @@ DB_PORT=3306
 DB_DATABASE=ninja
 DB_USERNAME=ninja
 DB_PASSWORD=REPLACE_WITH_PASSWORD
+DB_ELEVATED_USERNAME=root
+DB_ELEVATED_PASSWORD=auth_socket
 QUEUE_CONNECTION=sync
 PDF_GENERATOR=snappdf
 SNAPPDF_CHROMIUM_PATH=/usr/bin/chromium
 SNAPPDF_SKIP_DOWNLOAD=true
 ```
+
+Keep `DB_HOST=localhost`. The value `auth_socket` tells INmanage to use the local Unix socket for the MariaDB administrator. Enter it literally. The application uses `DB_USERNAME=ninja` and the generated password.
 
 With `sync`, the application handles jobs during the request. If you already operate a background worker, match its queue connection and follow [Custom health checks](./custom_health_checks.md#monitor-an-artisan-queue).
 
@@ -427,17 +413,7 @@ INM_NOTIFY_ENABLE=false
 INM_NOTIFY_HEARTBEAT_ENABLE=false
 ```
 
-Save with Ctrl+O, Enter and Ctrl+X. Check the non-secret settings before proceeding. If a value is wrong, reopen the file with `nano .inmanage/.env.provision`.
-
-```bash
-grep -E '^(APP_URL|DB_HOST|DB_DATABASE|DB_USERNAME|QUEUE_CONNECTION|PDF_GENERATOR|SNAPPDF_CHROMIUM_PATH|INM_NOTIFY_ENABLE|INM_NOTIFY_HEARTBEAT_ENABLE)=' .inmanage/.env.provision
-```
-
-Use the following command only for the fresh application directory and empty database you just prepared. The `--force` flag skips the installer's destructive-operation prompt.
-
-```bash
-inm core install --provision --force --cron-mode=crontab
-```
+Review the database name, username and URL. Press Ctrl+O, Enter and Ctrl+X. INmanage creates the database and user, then installs Invoice Ninja. [Provisioned installation details](../index.md#provisioned-install-default)
 
 Wait for the installation summary and keep the login details handy. The default schedule includes the Artisan scheduler and backups. Enabling heartbeat in the provision file adds its cron entry.
 
@@ -447,10 +423,21 @@ Wait for the installation summary and keep the login details handy. The default 
 
 ### 9.3. First Invoice Ninja Backup
 
-After the installation succeeds, remove the provision file containing the database password and verify your first backup.
+After the installation succeeds, remove the provision file containing the database password.
 
 ```bash
-rm .inmanage/.env.provision
+sudo rm /var/www/billing.debian13vm.local/.inmanage/.env.provision
+```
+
+Open a shell as the application owner. Use this command again if you reconnect later.
+
+```bash
+sudo -u www-data -H bash -c 'cd /var/www/billing.debian13vm.local && exec bash'
+```
+
+Run the following commands in that shell through section 9.4. Create and verify your first backup.
+
+```bash
 inm core backup
 ls -lh .backup/
 ```
@@ -474,11 +461,10 @@ Expect `OK` from the checksum check. Look for `db.sql`, the application `.env` a
 
 ```bash
 inm core health --checks=APP,DB,PHP,EXT,CRON
-crontab -l
 inm core health --checks=SNAPPDF
 ```
 
-Look for `artisan schedule:run` every minute and `core backup` daily in the crontab. The SnapPDF check should report `Render ok`. If Chromium cannot create its profile, check the ownership of the directories created in [section 8](#8-additional-software).
+The SnapPDF check should report `Render ok`. If Chromium cannot create its profile, check the ownership of the directories created in [section 8](#8-additional-software).
 
 If you configured email, check the recipient's inbox for the setup message. To repeat the delivery test, run `inm core health --notify-test`. For a wider check, run `inm core health --format=failed` to focus on warnings and errors. [Heartbeat settings](../index.md#heartbeat-notifications-inmanage)
 
@@ -486,6 +472,12 @@ Return to your regular account.
 
 ```bash
 exit
+```
+
+Check the system cron file. Look for `www-data` on both lines, with `artisan schedule:run` every minute and `core backup` daily. System jobs do not appear in `crontab -l`.
+
+```bash
+sudo grep -F '/var/www/billing.debian13vm.local' /etc/cron.d/inmanage-*
 ```
 
 From the VM, check the HTTPS response using the certificate from section 6.1. Expect HTTP 200 or a redirect to the login page.
@@ -497,12 +489,16 @@ curl --cacert /etc/ssl/certs/billing.debian13vm.local.crt \
 
 ## 10. Login to your Invoice Ninja installation
 
-Open [the login page](https://billing.debian13vm.local) on your workstation. The test certificate is self-signed, so your browser may display a trust warning. Use the credentials printed in the installation summary. A fresh provisioned install uses the following defaults.
+Open <https://billing.debian13vm.local> in your workstation browser. If the browser warns about the self-signed certificate, check that the address matches your private VM before continuing.
+
+Sign in with the credentials from the installation summary. A fresh provisioned installation uses these defaults.
 
 - **Username** `admin@admin.com`
 - **Password** `admin`
 
 Change the default password immediately. Create a sample invoice and verify that it renders correctly as a PDF.
+
+### Troubleshooting
 
 For a 502 response, run these diagnostics from your regular account. Compare the socket path with `fastcgi_pass` in section 6.2.
 
@@ -513,3 +509,7 @@ sudo tail -n 30 /var/log/nginx/billing.debian13vm.local.error.log
 ```
 
 If login works but PDF generation fails, verify the browser path in `invoiceninja/.env` and rerun the SnapPDF check.
+
+---
+
+If this guide helped you, [give INmanage a star on GitHub](https://github.com/DrDBanner/inmanage) and bookmark the repository for future updates.

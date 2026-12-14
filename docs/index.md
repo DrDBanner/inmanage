@@ -858,7 +858,7 @@ core:
                               --cron-jobs=artisan|backup|heartbeat|essential|all --no-backup-cron --backup-time=HH:MM --heartbeat-time=HH:MM
                               --bypass-check-sha
                               rollback [--latest|--name=DIR]
-                              Provisioned install is recommended (uses .inmanage/.env.provision; create with inm spawn provision-file)
+                              Provisioned install is recommended (offers to create .inmanage/.env.provision interactively)
                               Hooks: pre-install/post-install via .inmanage/hooks (override with INM_HOOK_DIR)
 
   update                      Update Invoice Ninja
@@ -1004,7 +1004,8 @@ core install:
   inm core install [--clean] [--provision] [--version=v]
   inm core install rollback [--latest|--name=DIR]
   - Recommended: provisioned install (uses .inmanage/.env.provision)
-  - Create provision file first: inm spawn provision-file
+  - Interactive setup offers to create and open a missing provision file.
+  - For unattended setup, prepare it first with inm spawn provision-file.
   - Wizard install only if you need the interactive web setup
   - Provisioned installs require --force (destructive)
   - Optional: --no-backup to skip pre-provision DB backup
@@ -1324,9 +1325,9 @@ Repeatable and unattended. Best for staging/production.
 
 *In this example `--override-enforced-user` was used in order to work with passwordless mysql auth_socket.*
 
-1. Start the installer:
+1. Start the installer for a fresh installation:
    ```bash
-   inm core install
+   inm core install --force
    ```
 2. Choose **provisioned**. The wizard uses `.inmanage/.env.provision`; if it is missing, it offers to create it and opens it for editing.
    - Fill the usual app `.env` keys (APP_URL, DB_*, MAIL_*).
